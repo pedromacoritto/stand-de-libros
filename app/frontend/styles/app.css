@@ -1,0 +1,41 @@
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1f1d1a;
+  background: #f4f1ec;
+}
+a { color: inherit; }
+
+/* Estilos de habitación: cada estilo es un juego de variables */
+.room {
+  --wall: #eceae6;
+  --wall-pattern: none;
+  --floor: #c9c4bc;
+  --wood: #e9e4dc;
+  --wood-dark: #cfc8bd;
+  --shelf-shadow: rgba(0, 0, 0, 0.12);
+  --accent: #2f6f6a;
+  --spine-font: "Helvetica Neue", Arial, sans-serif;
+}
+.room[data-style="rustico"] {
+  --wall: #d9c7aa;
+  --wall-pattern: repeating-linear-gradient(90deg, rgba(0,0,0,.03) 0 2px, transparent 2px 120px);
+  --floor: #6b4a2f;
+  --wood: #8a5a35;
+  --wood-dark: #5e3b20;
+  --shelf-shadow: rgba(40, 20, 5, 0.35);
+  --accent: #a0522d;
+  --spine-font: Georgia, "Times New Roman", serif;
+}
+.room[data-style="clasico"] {
+  --wall: #3f4f45;
+  --wall-pattern: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 40px, transparent 40px 80px);
+  --floor: #3a2618;
+  --wood: #5a3420;
+  --wood-dark: #3b2013;
+  --shelf-shadow: rgba(0, 0, 0, 0.45);
+  --accent: #b8924a;
+  --spine-font: "Palatino Linotype", Palatino, serif;
+}
