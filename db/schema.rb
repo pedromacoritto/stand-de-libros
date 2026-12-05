@@ -10,9 +10,45 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_140632) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_142302) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "bookcases", force: :cascade do |t|
+    t.bigint "room_id", null: false
+    t.integer "position", default: 0, null: false
+    t.integer "shelves_count", default: 4, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["room_id"], name: "index_bookcases_on_room_id"
+  end
+
+  create_table "books", force: :cascade do |t|
+    t.string "isbn13"
+    t.string "title", null: false
+    t.string "authors", default: [], null: false, array: true
+    t.integer "pages"
+    t.integer "height_mm"
+    t.integer "thickness_mm"
+    t.string "cover_url"
+    t.string "spine_color"
+    t.string "source", null: false
+    t.string "external_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["isbn13"], name: "index_books_on_isbn13", unique: true, where: "(isbn13 IS NOT NULL)"
+    t.index ["source", "external_id"], name: "index_books_on_source_and_external_id", unique: true
+  end
+
+  create_table "rooms", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "name", default: "Mi pared", null: false
+    t.string "style", default: "moderno", null: false
+    t.jsonb "settings", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_rooms_on_user_id"
+  end
 
   create_table "sessions", force: :cascade do |t|
     t.bigint "user_id", null: false
@@ -23,6 +59,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_140632) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "shelves", force: :cascade do |t|
+    t.bigint "bookcase_id", null: false
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["bookcase_id"], name: "index_shelves_on_bookcase_id"
+  end
+
+  create_table "user_books", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "book_id", null: false
+    t.bigint "shelf_id"
+    t.integer "position", default: 0, null: false
+    t.integer "status", default: 0, null: false
+    t.integer "progress", default: 0, null: false
+    t.boolean "favorite", default: false, null: false
+    t.integer "rating"
+    t.text "note"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id"], name: "index_user_books_on_book_id"
+    t.index ["shelf_id", "position"], name: "index_user_books_on_shelf_id_and_position"
+    t.index ["shelf_id"], name: "index_user_books_on_shelf_id"
+    t.index ["user_id", "book_id"], name: "index_user_books_on_user_id_and_book_id", unique: true
+    t.index ["user_id"], name: "index_user_books_on_user_id"
+  end
+
   create_table "users", force: :cascade do |t|
     t.string "email_address", null: false
     t.string "password_digest", null: false
@@ -31,5 +94,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_140632) do
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
+  add_foreign_key "bookcases", "rooms"
+  add_foreign_key "rooms", "users"
   add_foreign_key "sessions", "users"
+  add_foreign_key "shelves", "bookcases"
+  add_foreign_key "user_books", "books"
+  add_foreign_key "user_books", "shelves", on_delete: :nullify
+  add_foreign_key "user_books", "users"
 end
