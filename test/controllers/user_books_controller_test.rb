@@ -99,4 +99,33 @@ class UserBooksControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :not_found
   end
+
+  test "moves a book to the pile and back" do
+    user_book = @user.user_books.create!(book: Book.create!(title: "P", source: "google", external_id: "p1"), shelf: @shelf)
+
+    patch move_user_book_path(user_book), params: { shelf_id: 0, position: 0 }
+    assert_nil user_book.reload.shelf
+
+    patch move_user_book_path(user_book), params: { shelf_id: @shelf.id, position: 0 }
+    assert_equal @shelf, user_book.reload.shelf
+  end
+
+  test "uploads and removes a spine photo" do
+    user_book = @user.user_books.create!(book: Book.create!(title: "F", source: "google", external_id: "f1"), shelf: @shelf)
+
+    post spine_photo_user_book_path(user_book), params: { spine_photo: fixture_file_upload("spine.png", "image/png") }
+    assert user_book.reload.spine_photo.attached?
+
+    delete spine_photo_user_book_path(user_book)
+    perform_enqueued_jobs
+    assert_not user_book.reload.spine_photo.attached?
+  end
+
+  test "rejects spine photos that are not images" do
+    user_book = @user.user_books.create!(book: Book.create!(title: "G", source: "google", external_id: "g1"), shelf: @shelf)
+
+    post spine_photo_user_book_path(user_book), params: { spine_photo: fixture_file_upload("goodreads.csv", "text/csv") }
+
+    assert_not user_book.reload.spine_photo.attached?
+  end
 end

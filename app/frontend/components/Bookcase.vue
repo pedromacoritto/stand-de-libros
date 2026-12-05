@@ -2,7 +2,10 @@
 import { VueDraggable } from 'vue-draggable-plus'
 import BookSpine from './BookSpine.vue'
 
-defineProps({ bookcase: { type: Object, required: true } })
+defineProps({
+  bookcase: { type: Object, required: true },
+  readonly: { type: Boolean, default: false },
+})
 const emit = defineEmits(['add', 'select', 'move'])
 
 // Sortable ya movió el elemento en la lista local; avisamos al servidor
@@ -21,7 +24,7 @@ function onEnd(evt) {
     <div v-for="shelf in bookcase.shelves" :key="shelf.id" class="shelf">
       <VueDraggable
         v-model="shelf.books" class="books" :data-shelf-id="shelf.id"
-        group="books" :animation="180" ghost-class="ghost" :delay="120" :delay-on-touch-only="true"
+        group="books" :disabled="readonly" :animation="180" ghost-class="ghost" :delay="120" :delay-on-touch-only="true"
         @end="onEnd"
       >
         <BookSpine
@@ -29,7 +32,7 @@ function onEnd(evt) {
           @select="$emit('select', book)"
         />
       </VueDraggable>
-      <button type="button" class="add" title="Añadir un libro a esta balda" @click="$emit('add', shelf)">+</button>
+      <button v-if="!readonly" type="button" class="add" title="Añadir un libro a esta balda" @click="$emit('add', shelf)">+</button>
     </div>
   </div>
 </template>

@@ -10,6 +10,10 @@ class User < ApplicationRecord
                             format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :password, length: { minimum: 8 }, allow_nil: true
 
+  def room_shelves
+    Shelf.joins(bookcase: :room).where(rooms: { user_id: id })
+  end
+
   # Su primera pared (se crea si aún no tiene ninguna)
   def room
     rooms.order(:id).first || Room.create_default_for!(self)

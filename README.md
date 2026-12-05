@@ -23,6 +23,8 @@ bin/rails test   # tests
 
 Fase 1 (base): registro, login, recuperación de contraseña y selector de estilo.
 Fase 2: libros en las baldas (búsqueda por título, autor o ISBN; lomos con medidas reales o estimadas; estilo guardado en el perfil).
+Fase 3: panel del libro (estado, progreso, favorito, valoración, nota) y arrastrar entre baldas.
+Fase 4: varias paredes, foto del lomo, enlace público de solo lectura e importación desde Goodreads.
 
 ## Búsqueda de libros
 

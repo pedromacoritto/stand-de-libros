@@ -12,17 +12,20 @@ const style = computed(() => ({
   width: `${Math.max(10, props.book.thickness_mm * props.scale)}px`,
   height: `${Math.min(props.maxHeight, props.book.height_mm * props.scale)}px`,
   '--spine-color': props.book.spine_color,
+  ...(props.book.spine_photo_url ? { backgroundImage: `url(${props.book.spine_photo_url})` } : {}),
 }))
 const author = computed(() => (props.book.authors || [])[0] || '')
 </script>
 
 <template>
   <button
-    type="button" class="spine" :class="{ favorite: book.favorite }" :data-status="book.status" :style="style"
+    type="button" class="spine" :class="{ favorite: book.favorite, photo: !!book.spine_photo_url }" :data-status="book.status" :style="style"
     :title="`${book.title}${author ? ' · ' + author : ''}`" @click="$emit('select', book)"
   >
-    <span class="spine-title">{{ book.title }}</span>
-    <span v-if="author" class="spine-author">{{ author }}</span>
+    <template v-if="!book.spine_photo_url">
+      <span class="spine-title">{{ book.title }}</span>
+      <span v-if="author" class="spine-author">{{ author }}</span>
+    </template>
   </button>
 </template>
 
@@ -61,6 +64,7 @@ const author = computed(() => (props.book.authors || [])[0] || '')
   transform: translateX(-50%); background: #c9a227;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
 }
+.spine.photo { background-size: 100% 100%; background-position: center; }
 /* Leído: banda dorada abajo. Leyendo: marcapáginas asomando arriba */
 .spine[data-status="leido"] { box-shadow: inset 0 -5px 0 #c9a227; }
 .spine[data-status="leyendo"]::before {
