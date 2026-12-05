@@ -76,7 +76,7 @@ function onEnd(evt) {
   background:
     linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,.18) 22%, transparent 45%),
     linear-gradient(to right, rgba(0,0,0,.45), transparent 7%, transparent 93%, rgba(0,0,0,.35)),
-    linear-gradient(color-mix(in srgb, var(--wood-back) 45%, transparent), color-mix(in srgb, var(--wood-back) 45%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--wood-back) var(--back-wash), transparent), color-mix(in srgb, var(--wood-back) var(--back-wash), transparent)),
     var(--grain-h) 0 0 / 900px 300px,
     var(--wood-back);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);

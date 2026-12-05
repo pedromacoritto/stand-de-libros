@@ -5,7 +5,21 @@ import { Link, router } from '@inertiajs/vue3'
 const props = defineProps({
   rooms: { type: Array, required: true },
   room: { type: Object, required: true },
+  decor: { type: Array, default: () => [] },
 })
+const emit = defineEmits(['decor'])
+
+const decorOptions = [
+  { value: 'ventana', label: 'Ventana' },
+  { value: 'cuadro', label: 'Cuadro' },
+  { value: 'lampara', label: 'Lámpara de pie' },
+  { value: 'planta', label: 'Planta' },
+  { value: 'alfombra', label: 'Alfombra' },
+]
+function toggleDecor(value) {
+  const next = props.decor.includes(value) ? props.decor.filter((d) => d !== value) : [...props.decor, value]
+  emit('decor', next)
+}
 
 const open = ref(false)
 const creating = ref(false)
@@ -58,6 +72,14 @@ function importGoodreads(event) {
         <input v-model="name" maxlength="40" @blur="rename" @keydown.enter="rename" />
       </label>
 
+      <fieldset class="decor-options">
+        <legend>Decoración</legend>
+        <label v-for="d in decorOptions" :key="d.value" class="check">
+          <input type="checkbox" :checked="decor.includes(d.value)" @change="toggleDecor(d.value)" />
+          {{ d.label }}
+        </label>
+      </fieldset>
+
       <div class="share">
         <label class="switch">
           <input type="checkbox" :checked="room.public" @change="togglePublic" />
@@ -103,6 +125,9 @@ function importGoodreads(event) {
 .menu label { display: grid; gap: .3rem; }
 .menu input:not([type=checkbox]):not([type=file]) { padding: .45rem .6rem; border: 1px solid #d6d0c6; border-radius: 6px; font: inherit; }
 .switch { display: flex !important; grid-auto-flow: column; align-items: center; gap: .5rem !important; }
+.decor-options { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .35rem .9rem; }
+.decor-options legend { padding: 0; margin-bottom: .35rem; }
+.check { display: flex !important; align-items: center; gap: .35rem !important; }
 .share-link { display: flex; gap: .4rem; margin-top: .4rem; }
 .share-link input { flex: 1; min-width: 0; font-size: .8rem !important; }
 .share-link button, .danger-zone button { border: 1px solid #d6d0c6; background: #fff; border-radius: 6px; padding: .35rem .7rem; cursor: pointer; }

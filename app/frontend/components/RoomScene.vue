@@ -1,19 +1,29 @@
 <script setup>
 // Escena de la habitación: pared con textura, zócalo, suelo en perspectiva y luz.
 // Todo con CSS (transform/opacity/gradientes), sin WebGL.
-defineProps({ styleName: { type: String, required: true }, fullHeight: { type: Boolean, default: false } })
+import RoomDecor from './RoomDecor.vue'
+
+defineProps({
+  styleName: { type: String, required: true },
+  fullHeight: { type: Boolean, default: false },
+  decor: { type: Array, default: () => [] },
+})
 </script>
 
 <template>
   <section class="room" :class="{ full: fullHeight }" :data-style="styleName">
     <div class="wall">
       <div class="wall-light" aria-hidden="true" />
+      <RoomDecor :items="decor" />
       <div class="wall-content">
         <slot />
       </div>
     </div>
     <div class="baseboard" aria-hidden="true" />
-    <div class="floor" aria-hidden="true"><div class="floor-plane" /></div>
+    <div class="floor" aria-hidden="true">
+      <div class="floor-plane" />
+      <div v-if="decor.includes('alfombra')" class="rug" />
+    </div>
     <div class="vignette" aria-hidden="true" />
     <slot name="overlay" />
   </section>
@@ -33,8 +43,9 @@ defineProps({ styleName: { type: String, required: true }, fullHeight: { type: B
   position: relative; flex: 1;
   display: flex; flex-direction: column;
   background-color: var(--wall);
-  background-image: var(--wall-pattern), var(--wall-texture);
-  background-size: auto, var(--wall-texture-size);
+  /* --wall-wash suaviza la textura en paredes claras */
+  background-image: var(--wall-pattern), linear-gradient(var(--wall-wash), var(--wall-wash)), var(--wall-texture);
+  background-size: auto, auto, var(--wall-texture-size);
   transition: background-color .4s ease;
 }
 /* Luz de ventana: un haz suave que entra en diagonal + sombra hacia el techo */
@@ -81,6 +92,16 @@ defineProps({ styleName: { type: String, required: true }, fullHeight: { type: B
   background: linear-gradient(to bottom, rgba(0,0,0,.35), transparent 45%, rgba(255,255,255,.06));
 }
 
+/* Alfombra: rectángulo con cenefa, aplastado en perspectiva */
+.rug {
+  position: absolute; left: 50%; top: 8px; width: 760px; height: 66px; transform: translateX(-50%) perspective(200px) rotateX(38deg);
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.08) 0 6px, transparent 6px 22px),
+    radial-gradient(ellipse at center, #b0553c 0 35%, #8a3a28 36% 48%, #b0553c 49%),
+    #8a3a28;
+  box-shadow: inset 0 0 0 6px #e3c690, inset 0 0 0 9px #6d2c1f, 0 2px 4px rgba(0,0,0,.4);
+}
 .vignette {
   position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background: radial-gradient(ellipse 85% 80% at 50% 45%, transparent 60%, rgba(0,0,0,.28));
