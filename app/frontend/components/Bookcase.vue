@@ -21,50 +21,96 @@ function onEnd(evt) {
 
 <template>
   <div class="bookcase">
-    <div v-for="shelf in bookcase.shelves" :key="shelf.id" class="shelf">
-      <VueDraggable
-        v-model="shelf.books" class="books" :data-shelf-id="shelf.id"
-        group="books" :disabled="readonly" :animation="180" ghost-class="ghost" :delay="120" :delay-on-touch-only="true"
-        @end="onEnd"
-      >
-        <BookSpine
-          v-for="book in shelf.books" :key="book.id" :data-id="book.id" :book="book"
-          @select="$emit('select', book)"
-        />
-      </VueDraggable>
-      <button v-if="!readonly" type="button" class="add" title="Añadir un libro a esta balda" @click="$emit('add', shelf)">+</button>
+    <div class="crown" aria-hidden="true" />
+    <div class="carcass">
+      <div v-for="shelf in bookcase.shelves" :key="shelf.id" class="shelf">
+        <VueDraggable
+          v-model="shelf.books" class="books" :data-shelf-id="shelf.id"
+          group="books" :disabled="readonly" :animation="180" ghost-class="ghost" :delay="120" :delay-on-touch-only="true"
+          @end="onEnd"
+        >
+          <BookSpine
+            v-for="book in shelf.books" :key="book.id" :data-id="book.id" :book="book"
+            @select="$emit('select', book)"
+          />
+        </VueDraggable>
+        <button v-if="!readonly" type="button" class="add" title="Añadir un libro a esta balda" @click="$emit('add', shelf)">+</button>
+        <div class="board" aria-hidden="true" />
+      </div>
     </div>
+    <div class="plinth" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
+/* Madera: color base + veta generada (capa en alfa) + luz lateral */
 .bookcase {
-  width: min(640px, 92vw);
-  padding: 14px 14px 0;
-  background: var(--wood-dark);
-  border-radius: 4px 4px 0 0;
-  box-shadow: 0 20px 40px var(--shelf-shadow);
+  --side: 16px;
+  position: relative;
+  width: min(660px, 92vw);
+  margin-bottom: -10px; /* apoya el zócalo del mueble sobre el suelo, tapando el rodapié */
+  z-index: 2;
+  /* Sombra proyectada en la pared (box-shadow: más barata que filter al arrastrar) */
+  box-shadow: 22px 10px 28px -6px var(--shelf-shadow), -6px 6px 16px -8px var(--shelf-shadow);
+}
+.crown {
+  height: 18px; margin: 0 -8px;
+  border-radius: 3px 3px 0 0;
+  background:
+    linear-gradient(to bottom, rgba(255,255,255,.28), transparent 35%, rgba(0,0,0,.35)),
+    var(--grain-h) 0 0 / 600px 300px,
+    var(--wood);
+}
+.carcass {
+  padding: 0 var(--side);
+  background:
+    linear-gradient(to right, rgba(255,255,255,.14), transparent 3%, transparent 97%, rgba(0,0,0,.3)),
+    var(--grain-v) 0 0 / 300px 600px,
+    var(--wood);
 }
 .shelf {
-  height: 150px;
-  margin-bottom: 14px;
-  display: flex; align-items: flex-end; padding: 0 10px;
-  background: linear-gradient(to bottom, rgba(0,0,0,.25), rgba(0,0,0,.05) 30%, transparent), var(--wood);
-  border-bottom: 10px solid var(--wood-dark);
-  box-shadow: inset 0 -6px 10px var(--shelf-shadow);
+  position: relative;
+  height: 142px;
+  display: flex; align-items: flex-end; padding: 0 8px 14px;
+  /* Fondo del mueble, más oscuro, con sombras de los laterales y de la balda de arriba */
+  background:
+    linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,.18) 22%, transparent 45%),
+    linear-gradient(to right, rgba(0,0,0,.45), transparent 7%, transparent 93%, rgba(0,0,0,.35)),
+    linear-gradient(color-mix(in srgb, var(--wood-back) 45%, transparent), color-mix(in srgb, var(--wood-back) 45%, transparent)),
+    var(--grain-h) 0 0 / 900px 300px,
+    var(--wood-back);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);
+}
+/* Balda: superficie superior en perspectiva + canto frontal iluminado */
+.board {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 14px; pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(0,0,0,.25) 0 1px, rgba(255,255,255,.08) 1px 5px, rgba(255,255,255,.3) 5px 6px, transparent 6px, rgba(0,0,0,.28)),
+    var(--grain-h) 0 0 / 600px 300px,
+    var(--wood);
 }
 .books {
+  position: relative; z-index: 1;
   flex: 1; min-width: 0; height: 100%;
   display: flex; align-items: flex-end; gap: 1px;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  padding-top: 12px; margin-bottom: -2px;
 }
 .books :deep(.ghost) { opacity: .35; }
+.plinth {
+  height: 26px; margin: 0 -2px;
+  background:
+    linear-gradient(to bottom, rgba(0,0,0,.35), rgba(255,255,255,.1) 12%, transparent 30%, rgba(0,0,0,.3)),
+    var(--grain-h) 0 0 / 600px 300px,
+    var(--wood-dark);
+}
 .add {
+  position: relative; z-index: 2;
   flex: none; align-self: center; margin-left: 8px;
   width: 28px; height: 28px; border-radius: 50%;
   border: 1px dashed rgba(255,255,255,.6); background: rgba(255,255,255,.12);
   color: #fff; font-size: 18px; line-height: 1; cursor: pointer;
-  opacity: .55; transition: opacity .15s;
+  opacity: .45; transition: opacity .15s;
 }
 .shelf:hover .add, .add:focus-visible { opacity: 1; }
 </style>

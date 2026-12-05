@@ -39,7 +39,8 @@ const author = computed(() => (props.book.authors || [])[0] || '')
   background:
     linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.12) 18%, rgba(0,0,0,0) 40%, rgba(0,0,0,.22)),
     var(--spine-color);
-  box-shadow: inset 0 -2px 0 rgba(0,0,0,.25);
+  /* Lomo redondeado: brillo arriba, sombra al lado (el libro de al lado queda detrás) */
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.25), 2px 0 3px rgba(0,0,0,.35);
   overflow: hidden;
   transform-origin: bottom center;
   transition: transform .18s ease, box-shadow .18s ease;
@@ -47,7 +48,7 @@ const author = computed(() => (props.book.authors || [])[0] || '')
 }
 .spine:hover, .spine:focus-visible {
   transform: translateY(-8px) rotate(-1.5deg);
-  box-shadow: 0 6px 12px rgba(0,0,0,.35);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.18), 0 6px 12px rgba(0,0,0,.45);
   z-index: 1;
   outline: none;
 }
@@ -66,7 +67,7 @@ const author = computed(() => (props.book.authors || [])[0] || '')
 }
 .spine.photo { background-size: 100% 100%; background-position: center; }
 /* Leído: banda dorada abajo. Leyendo: marcapáginas asomando arriba */
-.spine[data-status="leido"] { box-shadow: inset 0 -5px 0 #c9a227; }
+.spine[data-status="leido"] { box-shadow: inset 0 -5px 0 #c9a227, 2px 0 3px rgba(0,0,0,.35); }
 .spine[data-status="leyendo"]::before {
   content: ''; position: absolute; top: 0; right: 3px; width: 3px; height: 18px; background: #d8473a;
 }
