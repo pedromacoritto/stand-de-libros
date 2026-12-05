@@ -18,7 +18,7 @@ const author = computed(() => (props.book.authors || [])[0] || '')
 
 <template>
   <button
-    type="button" class="spine" :class="{ favorite: book.favorite }" :style="style"
+    type="button" class="spine" :class="{ favorite: book.favorite }" :data-status="book.status" :style="style"
     :title="`${book.title}${author ? ' · ' + author : ''}`" @click="$emit('select', book)"
   >
     <span class="spine-title">{{ book.title }}</span>
@@ -61,4 +61,10 @@ const author = computed(() => (props.book.authors || [])[0] || '')
   transform: translateX(-50%); background: #c9a227;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
 }
+/* Leído: banda dorada abajo. Leyendo: marcapáginas asomando arriba */
+.spine[data-status="leido"] { box-shadow: inset 0 -5px 0 #c9a227; }
+.spine[data-status="leyendo"]::before {
+  content: ''; position: absolute; top: 0; right: 3px; width: 3px; height: 18px; background: #d8473a;
+}
+.spine[data-status="abandonado"] { filter: saturate(.35); }
 </style>

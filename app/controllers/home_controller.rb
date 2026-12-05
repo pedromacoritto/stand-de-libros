@@ -27,7 +27,9 @@ class HomeController < InertiaController
 
     def user_book_props(user_book)
       user_book.book.as_spine_json.merge(
-        id: user_book.id, status: user_book.status, favorite: user_book.favorite
+        id: user_book.id, book_id: user_book.book_id, status: user_book.status,
+        progress: user_book.progress, favorite: user_book.favorite,
+        rating: user_book.rating, note: user_book.note
       )
     end
 end
