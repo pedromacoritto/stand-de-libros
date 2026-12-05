@@ -38,6 +38,19 @@ const toggleFavorite = () => save({ favorite: !props.book.favorite })
 const setRating = (n) => save({ rating: props.book.rating === n ? null : n })
 const saveNote = () => { if (note.value !== (props.book.note || '')) save({ note: note.value }) }
 
+const uploading = ref(false)
+function uploadSpinePhoto(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  uploading.value = true
+  router.post(`/user_books/${props.book.id}/spine_photo`, { spine_photo: file }, {
+    forceFormData: true, preserveScroll: true, preserveState: true,
+    onError: (e) => { errors.value = e },
+    onFinish: () => { uploading.value = false; event.target.value = '' },
+  })
+}
+const removeSpinePhoto = () => router.delete(`/user_books/${props.book.id}/spine_photo`, { preserveScroll: true, preserveState: true })
+
 function remove() {
   router.delete(`/user_books/${props.book.id}`, { preserveScroll: true, onSuccess: () => emit('close') })
 }
@@ -91,6 +104,22 @@ function remove() {
       <p v-if="errors.note" class="error">{{ errors.note }}</p>
     </section>
 
+    <section>
+      <h3>Lomo</h3>
+      <div class="spine-photo">
+        <img v-if="book.spine_photo_url" :src="book.spine_photo_url" alt="Foto del lomo" />
+        <div class="spine-actions">
+          <label class="upload">
+            {{ uploading ? 'Subiendo…' : (book.spine_photo_url ? 'Cambiar foto' : 'Hacer foto del lomo') }}
+            <input type="file" accept="image/*" capture="environment" :disabled="uploading" @change="uploadSpinePhoto" />
+          </label>
+          <button v-if="book.spine_photo_url" type="button" class="link" @click="removeSpinePhoto">Usar el lomo generado</button>
+          <p class="hint">Fotografía solo el lomo, de arriba abajo, con buena luz.</p>
+        </div>
+      </div>
+      <p v-if="errors.spine_photo" class="error">{{ errors.spine_photo }}</p>
+    </section>
+
     <button type="button" class="remove" @click="remove">Quitar de la estantería</button>
   </aside>
 </template>
@@ -120,5 +149,12 @@ input[type=range] { width: 100%; accent-color: #2f6f6a; }
 .stars button.on { color: #c9a227; }
 textarea { width: 100%; padding: .6rem; border: 1px solid #d6d0c6; border-radius: 8px; font: inherit; resize: vertical; }
 .error { color: #8a2a1c; font-size: .85rem; margin: .3rem 0 0; }
+.spine-photo { display: flex; gap: .8rem; align-items: flex-start; }
+.spine-photo img { width: 28px; height: 140px; object-fit: cover; border-radius: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.spine-actions { display: grid; gap: .4rem; justify-items: start; }
+.upload { position: relative; overflow: hidden; border: 1px solid #2f6f6a; color: #2f6f6a; border-radius: 6px; padding: .4rem .7rem; cursor: pointer; font-size: .9rem; }
+.upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.link { border: 0; background: none; padding: 0; color: #6b665e; text-decoration: underline; cursor: pointer; font-size: .85rem; }
+.hint { margin: 0; font-size: .8rem; color: #6b665e; }
 .remove { justify-self: start; border: 1px solid #e2b4ab; color: #8a2a1c; background: #fff; border-radius: 6px; padding: .45rem .8rem; cursor: pointer; }
 </style>

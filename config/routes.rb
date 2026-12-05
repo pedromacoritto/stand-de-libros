@@ -11,10 +11,16 @@ Rails.application.routes.draw do
   # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
   get "up" => "rails/health#show", as: :rails_health_check
 
-  resource :room, only: :update
+  resources :rooms, only: %i[create update destroy]
+  resources :imports, only: :create
+  get "s/:token", to: "public_rooms#show", as: :public_room
   get "books/search", to: "books#search", as: :search_books
   resources :user_books, only: %i[create update destroy] do
-    patch :move, on: :member
+    member do
+      patch :move
+      post :spine_photo
+      delete :spine_photo, action: :destroy_spine_photo
+    end
   end
 
   root "home#index"
