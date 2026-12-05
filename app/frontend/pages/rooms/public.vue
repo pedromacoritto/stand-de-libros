@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import Bookcase from '../../components/Bookcase.vue'
+import RoomScene from '../../components/RoomScene.vue'
 
 defineProps({ room: { type: Object, required: true } })
 
@@ -11,16 +12,14 @@ const selected = ref(null)
 
 <template>
   <Head :title="room.name" />
-  <section class="room" :data-style="room.style">
-    <header class="public-head">
-      <h1>{{ room.name }}</h1>
-      <Link href="/registration/new" class="cta">Crea tu propia estantería</Link>
-    </header>
-
-    <div class="wall">
-      <Bookcase v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event" />
-    </div>
-    <div class="floor" />
+  <RoomScene :style-name="room.style" full-height>
+    <template #overlay>
+      <header class="public-head">
+        <h1>{{ room.name }}</h1>
+        <Link href="/registration/new" class="cta">Crea tu propia estantería</Link>
+      </header>
+    </template>
+    <Bookcase v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event" />
 
     <div v-if="selected" class="book-card" role="dialog" :aria-label="selected.title">
       <img v-if="selected.cover_url" :src="selected.cover_url" alt="" />
@@ -33,18 +32,15 @@ const selected = ref(null)
         <button type="button" @click="selected = null">Cerrar</button>
       </div>
     </div>
-  </section>
+  </RoomScene>
 </template>
 
 <style scoped>
-.room { position: relative; min-height: 100vh; display: flex; flex-direction: column; background: var(--wall-pattern), var(--wall); }
-.public-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; }
+.public-head { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; }
 .public-head h1 { margin: 0; font-size: 1.2rem; background: rgba(255,255,255,.85); padding: .3rem .8rem; border-radius: 999px; }
 .cta { background: var(--accent); color: #fff; text-decoration: none; padding: .45rem .9rem; border-radius: 999px; font-size: .9rem; }
-.wall { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-top: 1rem; }
-.floor { height: 60px; background: var(--floor); }
 .book-card {
-  position: fixed; left: 1rem; bottom: 80px; display: flex; gap: 1rem; max-width: 380px; padding: 1rem;
+  z-index: 4; position: fixed; left: 1rem; bottom: 80px; display: flex; gap: 1rem; max-width: 380px; padding: 1rem;
   border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.25);
 }
 .book-card img { width: 70px; height: 105px; object-fit: cover; border-radius: 3px; }

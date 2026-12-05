@@ -7,6 +7,7 @@ import BookSearch from '../../components/BookSearch.vue'
 import BookPanel from '../../components/BookPanel.vue'
 import BookPile from '../../components/BookPile.vue'
 import WallBar from '../../components/WallBar.vue'
+import RoomScene from '../../components/RoomScene.vue'
 
 const props = defineProps({
   styles: { type: Array, required: true },
@@ -52,16 +53,18 @@ function move({ id, shelfId, position }) {
 <template>
   <Head title="Mi pared" />
   <AppLayout>
-    <section class="room" :data-style="style">
-      <WallBar :rooms="rooms" :room="room" />
-      <div class="style-picker" role="radiogroup" aria-label="Estilo de la habitación">
+    <RoomScene :style-name="style">
+      <template #overlay>
+        <WallBar :rooms="rooms" :room="room" />
+        <div class="style-picker" role="radiogroup" aria-label="Estilo de la habitación">
         <button
           v-for="s in styles" :key="s" type="button" role="radio"
           :aria-checked="style === s" :class="{ active: style === s }" @click="chooseStyle(s)"
         >{{ labels[s] || s }}</button>
       </div>
+        <BookPile :pile="pileState" @select="selectedId = $event.id" @move="move" />
+      </template>
 
-      <div class="wall">
         <Bookcase
           v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
           @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
@@ -69,10 +72,7 @@ function move({ id, shelfId, position }) {
         <p v-if="isEmpty && !pileState.books.length" class="hint">Pulsa el <strong>+</strong> de una balda para buscar un libro y colocarlo.</p>
         <p v-else-if="isEmpty" class="hint">Arrastra libros desde la pila del suelo a las baldas.</p>
         <p v-else class="hint subtle">Haz clic en un lomo para ver sus opciones, o arrástralo para cambiarlo de sitio.</p>
-      </div>
-      <div class="floor" />
-      <BookPile :pile="pileState" @select="selectedId = $event.id" @move="move" />
-    </section>
+    </RoomScene>
 
     <BookPanel v-if="selected" :book="selected" @close="selectedId = null" />
     <BookSearch v-if="addingTo" :shelf="addingTo" @close="addingTo = null" />
@@ -80,26 +80,15 @@ function move({ id, shelfId, position }) {
 </template>
 
 <style scoped>
-.room {
-  position: relative;
-  min-height: calc(100vh - 60px);
-  display: flex; flex-direction: column;
-  background: var(--wall-pattern), var(--wall);
-  transition: background-color 0.4s ease;
-}
-.wall {
-  flex: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-  padding-top: 4.5rem;
-}
-.floor { height: 60px; background: var(--floor); transition: background-color 0.4s ease; }
 .hint {
-  margin: 1rem 0; padding: 0.4rem 0.8rem; border-radius: 6px;
+  position: absolute; z-index: 3; top: 1.25rem; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  margin: 0; padding: 0.4rem 0.8rem; border-radius: 6px;
   background: rgba(255,255,255,.75); font-size: 0.9rem;
 }
-.hint.subtle { background: rgba(255,255,255,.45); font-size: .8rem; }
+.hint.subtle { background: rgba(255,255,255,.55); font-size: .8rem; }
+@media (max-width: 1000px) { .hint.subtle { display: none; } }
 .style-picker {
-  position: absolute; top: 1rem; right: 1rem; display: flex; gap: 0.4rem;
+  position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; gap: 0.4rem;
   background: rgba(255,255,255,.85); padding: 0.3rem; border-radius: 999px;
 }
 .style-picker button {
