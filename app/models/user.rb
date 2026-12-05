@@ -1,10 +1,17 @@
 class User < ApplicationRecord
   has_secure_password
   has_many :sessions, dependent: :destroy
+  has_many :rooms, dependent: :destroy
+  has_many :user_books, dependent: :destroy
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
 
   validates :email_address, presence: true, uniqueness: true,
                             format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :password, length: { minimum: 8 }, allow_nil: true
+
+  # Su primera pared (se crea si aún no tiene ninguna)
+  def room
+    rooms.order(:id).first || Room.create_default_for!(self)
+  end
 end

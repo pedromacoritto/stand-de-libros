@@ -11,4 +11,13 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
     get root_path
     assert_response :success
   end
+
+  test "creates a default wall with one bookcase and four shelves" do
+    user = User.take
+    sign_in_as(user)
+
+    assert_difference -> { Room.count } => 1, -> { Shelf.count } => 4 do
+      get root_path
+    end
+  end
 end

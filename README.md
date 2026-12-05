@@ -21,4 +21,9 @@ bin/rails test   # tests
 
 ## Estado
 
-Fase 1 (base): registro, login, recuperación de contraseña y una pared vacía con selector de estilo.
+Fase 1 (base): registro, login, recuperación de contraseña y selector de estilo.
+Fase 2: libros en las baldas (búsqueda por título, autor o ISBN; lomos con medidas reales o estimadas; estilo guardado en el perfil).
+
+## Búsqueda de libros
+
+La búsqueda usa Google Books y, si no hay resultados, Open Library. Sin API key Google Books comparte una cuota muy pequeña, así que conviene crear una en Google Cloud (API "Books API") y definir `GOOGLE_BOOKS_API_KEY` (o `google_books.api_key` en las credenciales de Rails).
