@@ -46,7 +46,8 @@ class GoodreadsImport
         book: book, shelf: nil,
         status: STATUS.fetch(row["Exclusive Shelf"].to_s, :por_leer),
         rating: row["My Rating"].to_i.between?(1, 5) ? row["My Rating"].to_i : nil,
-        note: row["My Review"].presence&.truncate(5_000)
+        note: row["My Review"].presence&.truncate(5_000),
+        finished_at: parse_date(row["Date Read"])
       )
       true
     end
@@ -64,6 +65,13 @@ class GoodreadsImport
         # Color de paleta: no descargamos cientos de portadas de golpe
         spine_color: SpineColor.fallback_for(title)
       )
+    end
+
+    # Goodreads usa AAAA/MM/DD
+    def parse_date(value)
+      Date.strptime(value.to_s.strip, "%Y/%m/%d") if value.present?
+    rescue Date::Error
+      nil
     end
 
     # Goodreads exporta los ISBN como ="9780000000000"

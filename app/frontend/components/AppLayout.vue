@@ -12,6 +12,8 @@ const flash = computed(() => page.props.flash || {})
     <header class="topbar">
       <Link href="/" class="brand">Stand de libros</Link>
       <nav v-if="user" class="topbar-nav">
+        <Link href="/" class="nav-link" :class="{ current: page.component.startsWith('home') }">Mi pared</Link>
+        <Link href="/stats" class="nav-link" :class="{ current: page.component.startsWith('stats') }">Estadísticas</Link>
         <span class="muted">{{ user.email_address }}</span>
         <Link href="/session" method="delete" as="button" class="link-button">Salir</Link>
       </nav>
@@ -33,6 +35,8 @@ const flash = computed(() => page.props.flash || {})
 }
 .brand { font-weight: 700; text-decoration: none; }
 .topbar-nav { display: flex; gap: 1rem; align-items: center; }
+.nav-link { text-decoration: none; font-size: .9rem; padding: .25rem .1rem; border-bottom: 2px solid transparent; }
+.nav-link.current { border-color: #2f6f6a; }
 .muted { color: #6b665e; font-size: 0.9rem; }
 .link-button { background: none; border: 0; cursor: pointer; font: inherit; text-decoration: underline; }
 .flash { margin: 0; padding: 0.6rem 1.25rem; font-size: 0.95rem; }
