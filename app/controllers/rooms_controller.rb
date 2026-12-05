@@ -9,7 +9,7 @@ class RoomsController < InertiaController
   def update
     room = Current.user.rooms.find(params[:id])
 
-    if room.update(params.permit(:style, :name, :public))
+    if room.update(params.permit(:style, :name, :public, decor: []))
       redirect_to root_path(room_id: room.id), status: :see_other
     else
       redirect_to root_path(room_id: room.id), status: :see_other, alert: room.errors.full_messages.to_sentence
