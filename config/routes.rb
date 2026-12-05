@@ -13,7 +13,9 @@ Rails.application.routes.draw do
 
   resource :room, only: :update
   get "books/search", to: "books#search", as: :search_books
-  resources :user_books, only: %i[create destroy]
+  resources :user_books, only: %i[create update destroy] do
+    patch :move, on: :member
+  end
 
   root "home#index"
 end

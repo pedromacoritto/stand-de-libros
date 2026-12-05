@@ -18,12 +18,36 @@ class UserBooksController < InertiaController
     end
   end
 
+  # PATCH /user_books/:id { status, progress, favorite, rating, note }
+  def update
+    user_book = Current.user.user_books.find(params[:id])
+
+    if user_book.update(user_book_params)
+      redirect_to root_path, status: :see_other
+    else
+      redirect_to root_path, status: :see_other, inertia: { errors: user_book.errors }
+    end
+  end
+
+  # PATCH /user_books/:id/move { shelf_id, position }
+  def move
+    user_book = Current.user.user_books.find(params[:id])
+    shelf = Current.user.room.shelves.find(params.require(:shelf_id))
+    user_book.move_to!(shelf, params.require(:position))
+
+    redirect_to root_path, status: :see_other
+  end
+
   def destroy
     Current.user.user_books.find(params[:id]).destroy
     redirect_to root_path, status: :see_other
   end
 
   private
+    def user_book_params
+      params.permit(:status, :progress, :favorite, :rating, :note)
+    end
+
     def find_or_import_book(source, external_id)
       existing = Book.find_by(source: source, external_id: external_id)
       return existing if existing

@@ -22,7 +22,7 @@ class Book < ApplicationRecord
 
   def as_spine_json
     {
-      id: id, title: title, authors: authors, cover_url: cover_url,
+      id: id, title: title, authors: authors, pages: pages, cover_url: cover_url,
       height_mm: spine_height_mm, thickness_mm: spine_thickness_mm,
       spine_color: spine_color.presence || SpineColor.fallback_for(title)
     }

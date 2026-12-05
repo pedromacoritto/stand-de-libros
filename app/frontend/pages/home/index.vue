@@ -1,9 +1,10 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import AppLayout from '../../components/AppLayout.vue'
 import Bookcase from '../../components/Bookcase.vue'
 import BookSearch from '../../components/BookSearch.vue'
+import BookPanel from '../../components/BookPanel.vue'
 
 const props = defineProps({
   styles: { type: Array, required: true },
@@ -11,6 +12,12 @@ const props = defineProps({
 })
 
 const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico' }
+
+const clone = (value) => JSON.parse(JSON.stringify(value))
+
+// Copia local de la pared: arrastrar la modifica al instante y el servidor confirma después
+const wall = ref(clone(props.room))
+watch(() => props.room, (room) => { wall.value = clone(room) })
 
 // Cambio inmediato en pantalla; se guarda en el perfil en segundo plano
 const style = ref(props.room.style)
@@ -21,12 +28,15 @@ function chooseStyle(s) {
 }
 
 const addingTo = ref(null)
-const selected = ref(null)
-const isEmpty = computed(() => props.room.bookcases.every((bc) => bc.shelves.every((s) => !s.books.length)))
+const selectedId = ref(null)
+const allBooks = computed(() => wall.value.bookcases.flatMap((bc) => bc.shelves.flatMap((s) => s.books)))
+const selected = computed(() => allBooks.value.find((b) => b.id === selectedId.value) || null)
+const isEmpty = computed(() => allBooks.value.length === 0)
 
-function removeSelected() {
-  router.delete(`/user_books/${selected.value.id}`, {
-    preserveScroll: true, onSuccess: () => { selected.value = null },
+function move({ id, shelfId, position }) {
+  router.patch(`/user_books/${id}/move`, { shelf_id: shelfId, position }, {
+    preserveScroll: true, preserveState: true,
+    onError: () => { wall.value = clone(props.room) },
   })
 }
 </script>
@@ -44,26 +54,16 @@ function removeSelected() {
 
       <div class="wall">
         <Bookcase
-          v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase"
-          @add="addingTo = $event" @select="selected = $event"
+          v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
+          @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
         />
         <p v-if="isEmpty" class="hint">Pulsa el <strong>+</strong> de una balda para buscar un libro y colocarlo.</p>
+        <p v-else class="hint subtle">Haz clic en un lomo para ver sus opciones, o arrástralo para cambiarlo de sitio.</p>
       </div>
       <div class="floor" />
-
-      <div v-if="selected" class="book-card" role="dialog" :aria-label="selected.title">
-        <img v-if="selected.cover_url" :src="selected.cover_url" alt="" />
-        <div>
-          <strong>{{ selected.title }}</strong>
-          <p>{{ (selected.authors || []).join(', ') }}</p>
-          <div class="book-actions">
-            <button type="button" class="danger" @click="removeSelected">Quitar de la estantería</button>
-            <button type="button" @click="selected = null">Cerrar</button>
-          </div>
-        </div>
-      </div>
     </section>
 
+    <BookPanel v-if="selected" :book="selected" @close="selectedId = null" />
     <BookSearch v-if="addingTo" :shelf="addingTo" @close="addingTo = null" />
   </AppLayout>
 </template>
@@ -86,6 +86,7 @@ function removeSelected() {
   margin: 1rem 0; padding: 0.4rem 0.8rem; border-radius: 6px;
   background: rgba(255,255,255,.75); font-size: 0.9rem;
 }
+.hint.subtle { background: rgba(255,255,255,.45); font-size: .8rem; }
 .style-picker {
   position: absolute; top: 1rem; right: 1rem; display: flex; gap: 0.4rem;
   background: rgba(255,255,255,.85); padding: 0.3rem; border-radius: 999px;
@@ -95,14 +96,4 @@ function removeSelected() {
   font: inherit; font-size: 0.85rem; cursor: pointer;
 }
 .style-picker button.active { background: var(--accent); color: #fff; }
-.book-card {
-  position: absolute; left: 1rem; bottom: 80px; display: flex; gap: 1rem;
-  max-width: 380px; padding: 1rem; border-radius: 10px; background: #fff;
-  box-shadow: 0 10px 30px rgba(0,0,0,.25);
-}
-.book-card img { width: 70px; height: 105px; object-fit: cover; border-radius: 3px; }
-.book-card p { margin: .3rem 0 .8rem; color: #6b665e; font-size: .9rem; }
-.book-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-.book-actions button { border: 1px solid #d6d0c6; background: #fff; border-radius: 6px; padding: .4rem .7rem; cursor: pointer; }
-.book-actions .danger { border-color: #e2b4ab; color: #8a2a1c; }
 </style>
