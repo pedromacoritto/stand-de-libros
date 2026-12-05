@@ -23,6 +23,7 @@ class UserBook < ApplicationRecord
 
   before_create :append_to_shelf
   before_save :sync_progress_with_status
+  before_save :stamp_reading_dates, if: :will_save_change_to_status?
 
   # Mueve el libro a `target` en la posición `index` y renumera las baldas afectadas
   def move_to!(target, index)
@@ -40,6 +41,13 @@ class UserBook < ApplicationRecord
   end
 
   private
+    # Fechas de lectura para estadísticas y retos
+    def stamp_reading_dates
+      today = Date.current
+      self.started_at ||= today if leyendo? || leido?
+      self.finished_at = (leido? ? (finished_at || today) : nil)
+    end
+
     def renumber(list)
       list.each_with_index do |user_book, position|
         user_book.update_column(:position, position) if user_book.position != position

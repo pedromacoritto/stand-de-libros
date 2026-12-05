@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_182729) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_185001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -68,6 +68,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_182729) do
     t.index ["source", "external_id"], name: "index_books_on_source_and_external_id", unique: true
   end
 
+  create_table "reading_goals", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.integer "year", null: false
+    t.integer "target", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "year"], name: "index_reading_goals_on_user_id_and_year", unique: true
+    t.index ["user_id"], name: "index_reading_goals_on_user_id"
+  end
+
   create_table "rooms", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "name", default: "Mi pared", null: false
@@ -110,10 +120,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_182729) do
     t.text "note"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.date "started_at"
+    t.date "finished_at"
     t.index ["book_id"], name: "index_user_books_on_book_id"
     t.index ["shelf_id", "position"], name: "index_user_books_on_shelf_id_and_position"
     t.index ["shelf_id"], name: "index_user_books_on_shelf_id"
     t.index ["user_id", "book_id"], name: "index_user_books_on_user_id_and_book_id", unique: true
+    t.index ["user_id", "finished_at"], name: "index_user_books_on_user_id_and_finished_at"
     t.index ["user_id"], name: "index_user_books_on_user_id"
   end
 
@@ -128,6 +141,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_182729) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "bookcases", "rooms"
+  add_foreign_key "reading_goals", "users"
   add_foreign_key "rooms", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "shelves", "bookcases"

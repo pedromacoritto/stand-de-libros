@@ -13,6 +13,8 @@ Rails.application.routes.draw do
 
   resources :rooms, only: %i[create update destroy]
   resources :imports, only: :create
+  resource :stats, only: :show
+  resources :reading_goals, only: %i[create destroy]
   get "s/:token", to: "public_rooms#show", as: :public_room
   get "books/search", to: "books#search", as: :search_books
   resources :user_books, only: %i[create update destroy] do
