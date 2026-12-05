@@ -13,7 +13,7 @@ class WallSerializer
 
     {
       id: @room.id, name: @room.name, style: @room.style,
-      public: @room.public, share_token: (@room.share_token unless @public),
+      public: @room.public, decor: @room.decor, share_token: (@room.share_token unless @public),
       bookcases: @room.bookcases.map do |bookcase|
         {
           id: bookcase.id,

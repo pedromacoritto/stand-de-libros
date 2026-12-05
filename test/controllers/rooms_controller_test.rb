@@ -51,4 +51,19 @@ class RoomsControllerTest < ActionDispatch::IntegrationTest
     patch room_path(other.room), params: { style: "rustico" }
     assert_response :not_found
   end
+
+  test "saves decoration and new styles" do
+    patch room_path(@room), params: { style: "biblioteca", decor: %w[planta lampara] }
+    @room.reload
+    assert_equal "biblioteca", @room.style
+    assert_equal %w[planta lampara], @room.decor
+
+    patch room_path(@room), params: { decor: [ "" ] }
+    assert_equal [], @room.reload.decor
+  end
+
+  test "rejects unknown decoration" do
+    patch room_path(@room), params: { decor: %w[piscina] }
+    assert_equal [], @room.reload.decor
+  end
 end

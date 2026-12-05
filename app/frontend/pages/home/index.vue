@@ -16,18 +16,23 @@ const props = defineProps({
   pile: { type: Array, required: true },
 })
 
-const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico' }
+const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico', nordico: 'Nórdico', industrial: 'Industrial', biblioteca: 'Biblioteca' }
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
 // Copia local de la pared: arrastrar la modifica al instante y el servidor confirma después
 const wall = ref(clone(props.room))
 const pileState = ref({ books: clone(props.pile) })
-watch(() => props.room, (room) => { wall.value = clone(room); style.value = room.style })
+watch(() => props.room, (room) => { wall.value = clone(room); style.value = room.style; decor.value = [...(room.decor || [])] })
 watch(() => props.pile, (pile) => { pileState.value = { books: clone(pile) } })
 
 // Cambio inmediato en pantalla; se guarda en el perfil en segundo plano
 const style = ref(props.room.style)
+const decor = ref([...(props.room.decor || [])])
+function setDecor(items) {
+  decor.value = items
+  router.patch(`/rooms/${props.room.id}`, { decor: items.length ? items : [''] }, { preserveScroll: true, preserveState: true })
+}
 
 function chooseStyle(s) {
   if (s === style.value) return
@@ -53,15 +58,15 @@ function move({ id, shelfId, position }) {
 <template>
   <Head title="Mi pared" />
   <AppLayout>
-    <RoomScene :style-name="style">
+    <RoomScene :style-name="style" :decor="decor">
       <template #overlay>
-        <WallBar :rooms="rooms" :room="room" />
-        <div class="style-picker" role="radiogroup" aria-label="Estilo de la habitación">
-        <button
-          v-for="s in styles" :key="s" type="button" role="radio"
-          :aria-checked="style === s" :class="{ active: style === s }" @click="chooseStyle(s)"
-        >{{ labels[s] || s }}</button>
-      </div>
+        <WallBar :rooms="rooms" :room="room" :decor="decor" @decor="setDecor" />
+        <label class="style-picker">
+          <span>Estilo</span>
+          <select :value="style" aria-label="Estilo de la habitación" @change="chooseStyle($event.target.value)">
+            <option v-for="s in styles" :key="s" :value="s">{{ labels[s] || s }}</option>
+          </select>
+        </label>
         <BookPile :pile="pileState" @select="selectedId = $event.id" @move="move" />
       </template>
 
@@ -88,12 +93,11 @@ function move({ id, shelfId, position }) {
 .hint.subtle { background: rgba(255,255,255,.55); font-size: .8rem; }
 @media (max-width: 1000px) { .hint.subtle { display: none; } }
 .style-picker {
-  position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; gap: 0.4rem;
-  background: rgba(255,255,255,.85); padding: 0.3rem; border-radius: 999px;
+  position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; align-items: center; gap: .4rem;
+  background: rgba(255,255,255,.88); padding: .3rem .4rem .3rem .9rem; border-radius: 999px; font-size: .85rem;
 }
-.style-picker button {
-  border: 0; background: transparent; padding: 0.35rem 0.8rem; border-radius: 999px;
-  font: inherit; font-size: 0.85rem; cursor: pointer;
+.style-picker select {
+  border: 0; border-radius: 999px; padding: .35rem .7rem; font: inherit; cursor: pointer;
+  background: var(--accent); color: #fff;
 }
-.style-picker button.active { background: var(--accent); color: #fff; }
 </style>

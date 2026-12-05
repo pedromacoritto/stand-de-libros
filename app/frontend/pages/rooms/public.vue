@@ -12,7 +12,7 @@ const selected = ref(null)
 
 <template>
   <Head :title="room.name" />
-  <RoomScene :style-name="room.style" full-height>
+  <RoomScene :style-name="room.style" :decor="room.decor || []" full-height>
     <template #overlay>
       <header class="public-head">
         <h1>{{ room.name }}</h1>
