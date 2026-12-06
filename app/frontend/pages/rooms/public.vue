@@ -1,10 +1,14 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import Bookcase from '../../components/Bookcase.vue'
 import RoomScene from '../../components/RoomScene.vue'
+import RoomScene3D from '../../components/real/RoomScene3D.vue'
+import Bookcase3D from '../../components/real/Bookcase3D.vue'
 
-defineProps({ room: { type: Object, required: true } })
+const props = defineProps({ room: { type: Object, required: true } })
+// Se ve con la versión que eligió el dueño de la pared
+const realistic = computed(() => props.room.scene_version !== 'ilustrada')
 
 const statusLabels = { por_leer: 'Por leer', leyendo: 'Leyendo', leido: 'Leído', abandonado: 'Abandonado' }
 const selected = ref(null)
@@ -12,27 +16,30 @@ const selected = ref(null)
 
 <template>
   <Head :title="room.name" />
-  <RoomScene :style-name="room.style" :decor="room.decor || []" full-height>
+  <component :is="realistic ? RoomScene3D : RoomScene" :style-name="room.style" :decor="room.decor || []" full-height>
     <template #overlay>
       <header class="public-head">
         <h1>{{ room.name }}</h1>
         <Link href="/registration/new" class="cta">Crea tu propia estantería</Link>
       </header>
-    </template>
-    <Bookcase v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event" />
-
-    <div v-if="selected" class="book-card" role="dialog" :aria-label="selected.title">
-      <img v-if="selected.cover_url" :src="selected.cover_url" alt="" />
-      <div>
-        <strong>{{ selected.title }}</strong>
-        <p>{{ (selected.authors || []).join(', ') }}</p>
-        <p class="meta">
-          {{ statusLabels[selected.status] }}<span v-if="selected.rating"> · {{ '★'.repeat(selected.rating) }}</span><span v-if="selected.favorite"> · Favorito</span>
-        </p>
-        <button type="button" @click="selected = null">Cerrar</button>
+      <div v-if="selected" class="book-card" role="dialog" :aria-label="selected.title">
+        <img v-if="selected.cover_url" :src="selected.cover_url" alt="" />
+        <div>
+          <strong>{{ selected.title }}</strong>
+          <p>{{ (selected.authors || []).join(', ') }}</p>
+          <p class="meta">
+            {{ statusLabels[selected.status] }}<span v-if="selected.rating"> · {{ '★'.repeat(selected.rating) }}</span><span v-if="selected.favorite"> · Favorito</span>
+          </p>
+          <button type="button" @click="selected = null">Cerrar</button>
+        </div>
       </div>
-    </div>
-  </RoomScene>
+    </template>
+    <component
+      :is="realistic ? Bookcase3D : Bookcase"
+      v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event"
+    />
+
+  </component>
 </template>
 
 <style scoped>

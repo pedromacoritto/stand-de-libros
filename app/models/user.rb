@@ -1,4 +1,6 @@
 class User < ApplicationRecord
+  SCENE_VERSIONS = %w[realista ilustrada].freeze
+
   has_secure_password
   has_many :sessions, dependent: :destroy
   has_many :rooms, dependent: :destroy
@@ -10,6 +12,7 @@ class User < ApplicationRecord
   validates :email_address, presence: true, uniqueness: true,
                             format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :password, length: { minimum: 8 }, allow_nil: true
+  validates :scene_version, inclusion: { in: SCENE_VERSIONS }
 
   def room_shelves
     Shelf.joins(bookcase: :room).where(rooms: { user_id: id })

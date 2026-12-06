@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { Head, router } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import AppLayout from '../../components/AppLayout.vue'
 import Bookcase from '../../components/Bookcase.vue'
 import BookSearch from '../../components/BookSearch.vue'
@@ -8,6 +8,8 @@ import BookPanel from '../../components/BookPanel.vue'
 import BookPile from '../../components/BookPile.vue'
 import WallBar from '../../components/WallBar.vue'
 import RoomScene from '../../components/RoomScene.vue'
+import RoomScene3D from '../../components/real/RoomScene3D.vue'
+import Bookcase3D from '../../components/real/Bookcase3D.vue'
 
 const props = defineProps({
   styles: { type: Array, required: true },
@@ -16,7 +18,21 @@ const props = defineProps({
   pile: { type: Array, required: true },
 })
 
+const versions = [
+  { value: 'realista', label: 'Realista 2.5D', hint: 'Perspectiva, luz y texturas fotográficas' },
+  { value: 'ilustrada', label: 'Ilustrada', hint: 'La vista clásica, plana y dibujada' },
+]
 const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico', nordico: 'Nórdico', industrial: 'Industrial', biblioteca: 'Biblioteca' }
+
+// Versión visual guardada en el perfil: "realista" (2.5D) o "ilustrada" (la de siempre)
+const page = usePage()
+const version = ref(page.props.current_user?.scene_version || 'realista')
+const realistic = computed(() => version.value === 'realista')
+function chooseVersion(v) {
+  if (v === version.value) return
+  version.value = v
+  router.patch('/preferences', { scene_version: v }, { preserveScroll: true, preserveState: true })
+}
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
@@ -58,26 +74,35 @@ function move({ id, shelfId, position }) {
 <template>
   <Head title="Mi pared" />
   <AppLayout>
-    <RoomScene :style-name="style" :decor="decor">
+    <component :is="realistic ? RoomScene3D : RoomScene" :style-name="style" :decor="decor">
       <template #overlay>
         <WallBar :rooms="rooms" :room="room" :decor="decor" @decor="setDecor" />
-        <label class="style-picker">
-          <span>Estilo</span>
-          <select :value="style" aria-label="Estilo de la habitación" @change="chooseStyle($event.target.value)">
-            <option v-for="s in styles" :key="s" :value="s">{{ labels[s] || s }}</option>
-          </select>
-        </label>
-        <BookPile :pile="pileState" @select="selectedId = $event.id" @move="move" />
-      </template>
-
-        <Bookcase
-          v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
-          @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
-        />
+        <div class="pickers">
+          <div class="version-picker" role="radiogroup" aria-label="Versión visual">
+            <button
+              v-for="v in versions" :key="v.value" type="button" role="radio" :aria-checked="version === v.value"
+              :class="{ active: version === v.value }" :title="v.hint" @click="chooseVersion(v.value)"
+            >{{ v.label }}</button>
+          </div>
+          <label class="style-picker">
+            <span>Estilo</span>
+            <select :value="style" aria-label="Estilo de la habitación" @change="chooseStyle($event.target.value)">
+              <option v-for="s in styles" :key="s" :value="s">{{ labels[s] || s }}</option>
+            </select>
+          </label>
+        </div>
         <p v-if="isEmpty && !pileState.books.length" class="hint">Pulsa el <strong>+</strong> de una balda para buscar un libro y colocarlo.</p>
         <p v-else-if="isEmpty" class="hint">Arrastra libros desde la pila del suelo a las baldas.</p>
         <p v-else class="hint subtle">Haz clic en un lomo para ver sus opciones, o arrástralo para cambiarlo de sitio.</p>
-    </RoomScene>
+        <BookPile :pile="pileState" :realistic="realistic" @select="selectedId = $event.id" @move="move" />
+      </template>
+
+        <component
+          :is="realistic ? Bookcase3D : Bookcase"
+          v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
+          @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
+        />
+    </component>
 
     <BookPanel v-if="selected" :book="selected" @close="selectedId = null" />
     <BookSearch v-if="addingTo" :shelf="addingTo" @close="addingTo = null" />
@@ -92,8 +117,14 @@ function move({ id, shelfId, position }) {
 }
 .hint.subtle { background: rgba(255,255,255,.55); font-size: .8rem; }
 @media (max-width: 1000px) { .hint.subtle { display: none; } }
+.pickers { position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+.version-picker {
+  display: flex; padding: .25rem; border-radius: 999px; background: rgba(255,255,255,.88); font-size: .8rem;
+}
+.version-picker button { border: 0; background: none; padding: .3rem .75rem; border-radius: 999px; cursor: pointer; font: inherit; color: inherit; }
+.version-picker button.active { background: #1f1d1a; color: #fff; }
 .style-picker {
-  position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; align-items: center; gap: .4rem;
+  display: flex; align-items: center; gap: .4rem;
   background: rgba(255,255,255,.88); padding: .3rem .4rem .3rem .9rem; border-radius: 999px; font-size: .85rem;
 }
 .style-picker select {
