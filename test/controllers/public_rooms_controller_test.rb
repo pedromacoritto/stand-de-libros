@@ -14,6 +14,15 @@ class PublicRoomsControllerTest < ActionDispatch::IntegrationTest
     assert_no_match @room.share_token, response.body.sub(public_room_path(@room.share_token), "")
   end
 
+  test "uses the visual version chosen by the owner" do
+    @room.update!(public: true)
+    @room.user.update!(scene_version: "ilustrada")
+
+    get public_room_path(@room.share_token)
+
+    assert_includes response.body, %q("scene_version":"ilustrada")
+  end
+
   test "private walls are not found" do
     get public_room_path(@room.share_token)
     assert_response :not_found

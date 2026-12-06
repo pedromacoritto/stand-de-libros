@@ -12,7 +12,7 @@ class WallSerializer
     shelves = @room.shelves.includes(user_books: [ :book, { spine_photo_attachment: :blob } ])
 
     {
-      id: @room.id, name: @room.name, style: @room.style,
+      id: @room.id, name: @room.name, style: @room.style, scene_version: @room.user.scene_version,
       public: @room.public, decor: @room.decor, share_token: (@room.share_token unless @public),
       bookcases: @room.bookcases.map do |bookcase|
         {
