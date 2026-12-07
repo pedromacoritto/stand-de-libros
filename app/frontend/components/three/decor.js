@@ -38,7 +38,7 @@ export function makeWindow() {
     const blobs = [[0.2, 0.75, 0.32, '#4f7a46'], [0.75, 0.8, 0.36, '#3c6b3f'], [0.5, 1.0, 0.45, '#6f8f52'], [0.85, 0.3, 0.2, '#ffffff']]
     blobs.forEach(([x, y, r, col]) => { c.fillStyle = col; c.beginPath(); c.arc(x * w, y * h, r * w, 0, Math.PI * 2); c.fill() })
   })
-  const glass = new THREE.MeshBasicMaterial({ map: outside, color: lin('#ffffff').multiplyScalar(1.25), toneMapped: true })
+  const glass = new THREE.MeshBasicMaterial({ map: outside, color: lin('#ffffff').multiplyScalar(1.8), toneMapped: true })
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.08, H - 0.08), glass)
   pane.position.set(0, 0, 0.005)
   g.add(pane)
@@ -91,7 +91,7 @@ export function makeLamp() {
   pole.position.y = 0.62
   const shadeMat = new THREE.MeshStandardMaterial({
     color: lin('#e8dcc0'), roughness: 0.95, side: THREE.DoubleSide,
-    emissive: lin('#ffcf8a'), emissiveIntensity: 0.9, transparent: false,
+    emissive: lin('#ffcf8a'), emissiveIntensity: 1.1, transparent: false,
   })
   const shade = mesh(new THREE.CylinderGeometry(0.11, 0.18, 0.24, 48, 1, true), shadeMat, { cast: false })
   shade.position.y = 1.3

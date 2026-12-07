@@ -2,10 +2,7 @@
 // Solo dibuja cuando algo cambia (cámara, arrastre, animación de un libro): en reposo no gasta GPU.
 import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { PostFX } from './postfx.js'
 import { SpineAtlas, buildBook, bookDims, sharedBookMaterials } from './books.js'
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug } from './decor.js'
 import { styleFor } from './styles.js'
@@ -19,6 +16,18 @@ import panelUrl from '../../assets/textures/real/panel-v.webp'
 import wallpaperUrl from '../../assets/textures/wallpaper.svg'
 
 const HDRI = { apartment: apartmentUrl }
+
+// Texturas escaneadas de Poly Haven, si se descargaron con script/texturas_polyhaven.rb.
+// import.meta.glob no falla si la carpeta está vacía: entonces se usan las texturas generadas.
+const SCAN_FILES = import.meta.glob('../../assets/textures/scan/*.jpg', { eager: true, query: '?url', import: 'default' })
+const SCAN_MANIFEST = Object.values(import.meta.glob('../../assets/textures/scan/manifest.json', { eager: true, import: 'default' }))[0] || {}
+function scanSet(slot) {
+  const file = (kind) => SCAN_FILES[`../../assets/textures/scan/${slot}_${kind}.jpg`]
+  const info = SCAN_MANIFEST[slot]
+  if (!info || !file('diff')) return null
+  return { diff: file('diff'), nor: file('nor'), rough: file('rough'), size: info.size_m || [2, 2], rotate: !!info.rotate }
+}
+export const hasScans = () => Object.keys(SCAN_MANIFEST).some((slot) => scanSet(slot))
 
 // Medidas del mueble en metros. El hueco útil es el mismo que en 2.5D (600 px a 0,55 px/mm ≈ 1,09 m)
 const INNER = 1.09
@@ -35,13 +44,13 @@ const PILE_KEY = 0
 const damp = (current, target, k) => current + (target - current) * k
 
 export class Stage {
-  constructor(canvas, { readonly = false, quality = 'high', onSelect, onMove, onHover, onAnchors, onLost } = {}) {
+  constructor(canvas, { readonly = false, quality = 'high', effects = quality === 'high', onSelect, onMove, onHover, onAnchors, onLost, onSlow } = {}) {
     this.canvas = canvas
     this.readonly = readonly
     this.quality = quality
-    this.cb = { onSelect, onMove, onHover, onAnchors, onLost }
+    this.cb = { onSelect, onMove, onHover, onAnchors, onLost, onSlow }
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'high', powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : 1.25))
     this.renderer.toneMapping = THREE.AgXToneMapping
     this.renderer.shadowMap.enabled = true
@@ -54,18 +63,9 @@ export class Stage {
     this.pmrem = new THREE.PMREMGenerator(this.renderer)
     this.envCache = {}
 
-    if (quality === 'high') {
-      const size = new THREE.Vector2(1, 1)
-      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
-      this.composer = new EffectComposer(this.renderer, target)
-      this.composer.addPass(new RenderPass(this.scene, this.camera))
-      this.ao = new GTAOPass(this.scene, this.camera, size.x, size.y)
-      this.ao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 })
-      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 })
-      this.ao.blendIntensity = 0.9
-      this.composer.addPass(this.ao)
-      this.composer.addPass(new OutputPass())
-    }
+    this.fx = new PostFX(this.renderer, this.scene, this.camera)
+    this.fx.setEffects(effects)
+    this.frameTimes = []
 
     this.textures = {}
     this.roomGroup = new THREE.Group()
@@ -135,17 +135,19 @@ export class Stage {
     this.scene.environmentRotation.set(0, s.sun === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5, 0)
     this.renderer.toneMappingExposure = s.exposure
 
-    // Madera del mueble: color del estilo sobre la veta (textura gris con media 0,5 -> x2)
-    const wood = this.tex(woodUrl)
-    this.woodMat.map = wood
-    this.woodMat.bumpMap = wood
-    this.woodMat.bumpScale = 0.6
-    this.woodMat.color.set(s.wood.color).multiplyScalar(2)
-    this.woodMat.roughness = s.wood.roughness
-    this.woodMat.needsUpdate = true
-    this.backMat.map = wood
-    this.backMat.color.set(s.wood.color).multiplyScalar(1.55)
-    this.backMat.needsUpdate = true
+    // Madera del mueble: escaneada si la hay (teñida al color del estilo) o la veta generada
+    const scan = scanSet('madera')
+    for (const [mat, shade] of [[this.woodMat, 1], [this.backMat, 0.78]]) {
+      if (scan) {
+        // Las piezas tienen UV en unidades de 1,2 x 0,3 m (ver woodBox)
+        this.applyScan(mat, scan, [1.2, 0.3], { color: s.wood.color, shade, roughness: s.wood.roughness + 0.25 })
+      } else {
+        const wood = this.tex(woodUrl)
+        Object.assign(mat, { map: wood, bumpMap: mat === this.woodMat ? wood : null, bumpScale: 0.6, normalMap: null, roughnessMap: null, roughness: mat === this.woodMat ? s.wood.roughness : 0.7 })
+        mat.color.set(s.wood.color).multiplyScalar(2 * (shade === 1 ? 1 : 0.78))
+      }
+      mat.needsUpdate = true
+    }
 
     this.buildRoom()
     if (this.wall) {
@@ -158,13 +160,74 @@ export class Stage {
     this.invalidate(true)
   }
 
+  // Material con mapas escaneados (color, relieve y rugosidad). `surface` = lo que mide en metros
+  // la zona que cubre la UV 0..1; el tinte acerca el color de la foto al color del estilo.
+  applyScan(mat, scan, surface, { color = null, shade = 1, roughness = 1, rotate = false } = {}) {
+    // "rotate": true en el manifest gira la textura 90° (por si la veta de una foto va en el otro sentido)
+    rotate = rotate !== scan.rotate
+    const repeat = [surface[0] / scan.size[0], surface[1] / scan.size[1]]
+    if (rotate) repeat.reverse()
+    const prep = (t) => {
+      t.center.set(0.5, 0.5)
+      t.rotation = rotate ? Math.PI / 2 : 0
+      return t
+    }
+    mat.map = prep(this.tex(scan.diff, { repeat, color: true }))
+    mat.normalMap = prep(this.tex(scan.nor, { repeat }))
+    mat.roughnessMap = prep(this.tex(scan.rough, { repeat }))
+    mat.bumpMap = null
+    mat.roughness = Math.min(1.4, roughness)
+    mat.color.setScalar(shade)
+    if (color) {
+      this.tintFor(scan.diff, color).then((tint) => {
+        mat.color.copy(tint).multiplyScalar(shade)
+        this.invalidate()
+      })
+    }
+    mat.needsUpdate = true
+  }
+
+  // Factor por canal que lleva el color medio de la foto al color del estilo (sin perder sus matices)
+  tintFor(url, hex) {
+    this.avgCache ||= {}
+    this.avgCache[url] ||= new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => {
+        const c = document.createElement('canvas')
+        c.width = c.height = 8
+        const ctx = c.getContext('2d')
+        ctx.drawImage(img, 0, 0, 8, 8)
+        try {
+          const d = ctx.getImageData(0, 0, 8, 8).data
+          const avg = [0, 0, 0]
+          for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) avg[k] += d[i + k] / 255 / 64
+          resolve(new THREE.Color().setRGB(...avg, THREE.SRGBColorSpace))
+        } catch {
+          resolve(new THREE.Color(1, 1, 1)) // sin acceso a los píxeles: sin tinte
+        }
+      }
+      img.onerror = () => resolve(new THREE.Color(1, 1, 1))
+      img.crossOrigin = 'anonymous' // en desarrollo Vite sirve los archivos desde otro puerto
+      img.src = url
+    })
+    return this.avgCache[url].then((avg) => {
+      const target = new THREE.Color(hex)
+      const f = (t, a) => Math.min(4, Math.max(0.15, t / Math.max(a, 0.01)))
+      return new THREE.Color(f(target.r, avg.r), f(target.g, avg.g), f(target.b, avg.b))
+    })
+  }
+
   buildRoom() {
     disposeChildren(this.roomGroup)
     const s = this.style
     const wallW = 14
     const wallH = 3.2
     let wallMat
-    if (s.wall.kind === 'brick') {
+    const wallScan = s.scan?.wall && scanSet(s.scan.wall)
+    if (wallScan) {
+      wallMat = new THREE.MeshStandardMaterial()
+      this.applyScan(wallMat, wallScan, [wallW, wallH], { color: s.wall.kind === 'brick' ? null : s.wall.color, rotate: s.wall.kind === 'panel' })
+    } else if (s.wall.kind === 'brick') {
       const t = this.tex(brickUrl, { repeat: [wallW / 0.62, wallH / 0.62], color: true })
       const b = this.tex(brickUrl, { repeat: [wallW / 0.62, wallH / 0.62] })
       wallMat = new THREE.MeshStandardMaterial({ map: t, bumpMap: b, bumpScale: -3, roughness: 0.9 })
@@ -191,9 +254,16 @@ export class Stage {
     wall.position.set(0, wallH / 2, 0)
     wall.receiveShadow = true
 
-    const floorT = this.tex(floorUrl, { repeat: [14 / 1.1, 7 / 1.1] })
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorT, bumpMap: floorT, bumpScale: 1, roughness: s.floor.roughness })
-    floorMat.color.set(s.floor.color).multiplyScalar(2)
+    // Suelo de madera barnizada: una capa de laca refleja la luz de la habitación
+    const floorMat = new THREE.MeshPhysicalMaterial({ clearcoat: s.floor.clearcoat ?? 0.25, clearcoatRoughness: 0.4 })
+    const floorScan = s.scan?.floor && scanSet(s.scan.floor)
+    if (floorScan) {
+      this.applyScan(floorMat, floorScan, [14, 7], { color: s.floor.color, roughness: s.floor.roughness + 0.2 })
+    } else {
+      const floorT = this.tex(floorUrl, { repeat: [14 / 1.1, 7 / 1.1] })
+      Object.assign(floorMat, { map: floorT, bumpMap: floorT, bumpScale: 1, roughness: s.floor.roughness })
+      floorMat.color.set(s.floor.color).multiplyScalar(2)
+    }
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), floorMat)
     floor.rotation.x = -Math.PI / 2
     floor.position.set(0, 0, 3.5)
@@ -523,6 +593,8 @@ export class Stage {
     )
     this.camera.lookAt(this.lookAt)
     this.camera.updateMatrixWorld()
+    // Enfoque en el frente del mueble
+    this.fx.setFocus(this.camera.position.distanceTo(new THREE.Vector3(this.lookAt.x, this.lookAt.y, DEPTH)))
     this.emitAnchors()
   }
 
@@ -545,10 +617,7 @@ export class Stage {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
-    if (this.composer) {
-      this.composer.setPixelRatio(this.renderer.getPixelRatio())
-      this.composer.setSize(w, h)
-    }
+    this.fx.setSize(w, h, this.renderer.getPixelRatio())
     if (this.pileSlot && this.portrait !== this.camera.aspect < 1) {
       this.placePile()
       this.layoutAll(true)
@@ -748,9 +817,30 @@ export class Stage {
     if (!booksMoved && this.wasMoving) this.renderer.shadowMap.needsUpdate = true
     this.wasMoving = booksMoved
 
-    if (this.composer) this.composer.render()
-    else this.renderer.render(this.scene, this.camera)
-    if (moving) this.invalidate()
+    this.fx.render()
+    if (moving) {
+      this.watchSpeed()
+      this.invalidate()
+    } else this.lastFrame = 0
+  }
+
+  setEffects(full) {
+    this.fx.setEffects(full)
+    this.invalidate()
+  }
+
+  // Si con los efectos completos el equipo no llega a ~30 fps al moverse la escena, se pasa a efectos ligeros
+  watchSpeed() {
+    const now = performance.now()
+    if (this.lastFrame) this.frameTimes.push(now - this.lastFrame)
+    this.lastFrame = now
+    if (this.frameTimes.length < 45) return
+    const sorted = [...this.frameTimes].sort((a, b) => a - b)
+    this.frameTimes = []
+    if (this.fx.full && sorted[Math.floor(sorted.length / 2)] > 34) {
+      this.fx.setEffects(false)
+      this.cb.onSlow?.()
+    }
   }
 
   dispose() {
@@ -766,8 +856,7 @@ export class Stage {
     this.shared.cover.dispose(); this.shared.pages.map?.dispose(); this.shared.pages.dispose()
     this.woodMat.dispose(); this.backMat.dispose(); this.metalMat.dispose()
     this.pmrem.dispose()
-    this.composer?.dispose()
-    this.ao?.dispose()
+    this.fx.dispose()
     this.renderer.dispose()
   }
 }

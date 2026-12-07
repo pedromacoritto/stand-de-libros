@@ -21,19 +21,41 @@ const loading = ref(true)
 const anchors = ref([])
 const hover = ref(null)
 
+// Efectos de cámara (sombras de contacto, desenfoque, halo). Se recuerda la elección en este navegador;
+// si no hay elección, se activan en ordenadores y se apagan solos si el equipo va justo.
+const PREF = 'stand3d.efectos'
+const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(PREF) : null
+const effects = ref(true)
+const autoOff = ref(false)
+function toggleEffects() {
+  effects.value = !effects.value
+  autoOff.value = false
+  localStorage.setItem(PREF, effects.value ? 'completos' : 'ligeros')
+  stage.value?.setEffects(effects.value)
+}
+
 onMounted(async () => {
   if (!webglAvailable()) return emit('unsupported')
   const fine = window.matchMedia('(pointer: fine)').matches && (navigator.hardwareConcurrency || 4) >= 4
+  effects.value = stored ? stored === 'completos' : fine
   try {
     stage.value = new Stage(canvas.value, {
       readonly: props.readonly,
       quality: fine ? 'high' : 'low',
+      effects: effects.value,
+      // Solo se bajan solos si el usuario no eligió nada
+      onSlow: () => {
+        if (stored) return stage.value?.setEffects(true)
+        effects.value = false
+        autoOff.value = true
+      },
       onSelect: (book) => emit('select', book),
       onMove: (m) => emit('move', m),
       onAnchors: (list) => { anchors.value = list },
       onHover: (book, at) => { hover.value = book && at ? { book, ...at } : book ? hover.value : null },
       onLost: () => emit('unsupported'),
     })
+    if (import.meta.env.DEV) window.__stage3d = stage.value // para depurar desde la consola
     stage.value.setData(props.room, props.pile)
     await stage.value.setStyle(props.styleName, props.decor)
     stage.value.setSelected(props.selectedId)
@@ -63,7 +85,10 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
     <div v-if="hover" class="tip" :style="{ transform: `translate(${hover.x + 14}px, ${hover.y + 18}px)` }">
       <strong>{{ hover.book.title }}</strong><span v-if="hover.book.authors?.length"> · {{ hover.book.authors[0] }}</span>
     </div>
-    <div class="vignette" aria-hidden="true" />
+    <button
+      v-if="!loading" type="button" class="fx" :aria-pressed="effects" @click="toggleEffects"
+      :title="effects ? 'Desactiva el desenfoque, el halo y las sombras de contacto si el equipo va lento' : 'Activa el desenfoque, el halo y las sombras de contacto'"
+    >Efectos: {{ effects ? 'completos' : 'ligeros' }}<span v-if="autoOff"> (equipo lento)</span></button>
     <div v-if="loading" class="loading">Preparando la habitación en 3D…</div>
     <slot name="overlay" />
   </section>
@@ -79,10 +104,12 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
 }
 .room-webgl.full { height: 100vh; }
 .gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.vignette {
-  position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse 85% 80% at 50% 45%, transparent 60%, rgba(0,0,0,.28));
+.fx {
+  position: absolute; right: 1rem; bottom: 1rem; z-index: 3;
+  border: 0; border-radius: 999px; padding: .35rem .8rem; cursor: pointer;
+  background: rgba(255,255,255,.8); font: inherit; font-size: .75rem; color: #1f1d1a;
 }
+.fx:hover { background: #fff; }
 .add {
   position: absolute; left: 0; top: 0; z-index: 2;
   width: 30px; height: 30px; border-radius: 50%;
