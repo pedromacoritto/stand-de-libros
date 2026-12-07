@@ -112,7 +112,9 @@ a { color: inherit; }
   --accent: #c0632b;
   --spine-font: "Helvetica Neue", Arial, sans-serif;
 }
-.room[data-style="biblioteca"] {
+/* «Señorial» es un estilo pensado para la vista 3D; en 2.5D e ilustrada se ve como Biblioteca */
+.room[data-style="biblioteca"],
+.room[data-style="senorial"] {
   --wall: #3b2516;
   --wall-texture: url("../assets/textures/boards.svg");
   --wall-texture-size: 360px 600px;

@@ -4,12 +4,14 @@ import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { PostFX } from './postfx.js'
 import { SpineAtlas, buildBook, bookDims, sharedBookMaterials } from './books.js'
-import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable } from './decor.js'
+import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
+import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments } from './library.js'
 import { loadModel, heightOf, disposeModels } from './models.js'
 import { styleFor } from './styles.js'
 import apartmentUrl from '../../assets/3d/apartment.exr?url'
 import woodUrl from '../../assets/textures/real/wood-h.webp'
 import floorUrl from '../../assets/textures/real/floor.webp'
+import herringboneUrl from '../../assets/textures/real/herringbone.webp'
 import plasterUrl from '../../assets/textures/real/plaster.webp'
 import brickUrl from '../../assets/textures/real/brick.webp'
 import concreteUrl from '../../assets/textures/real/concrete.webp'
@@ -258,7 +260,12 @@ export class Stage {
     // Suelo de madera barnizada: una capa de laca refleja la luz de la habitación
     const floorMat = new THREE.MeshPhysicalMaterial({ clearcoat: s.floor.clearcoat ?? 0.25, clearcoatRoughness: 0.4 })
     const floorScan = s.scan?.floor && scanSet(s.scan.floor)
-    if (floorScan) {
+    if (s.floor.kind === 'herringbone') {
+      // Espiga: textura de 0,85 m (script/textura_espiga.py)
+      const t = this.tex(herringboneUrl, { repeat: [14 / 0.85, 7 / 0.85] })
+      Object.assign(floorMat, { map: t, bumpMap: t, bumpScale: 1.2, roughness: s.floor.roughness })
+      floorMat.color.set(s.floor.color).multiplyScalar(2)
+    } else if (floorScan) {
       this.applyScan(floorMat, floorScan, [14, 7], { color: s.floor.color, roughness: s.floor.roughness + 0.2 })
     } else {
       const floorT = this.tex(floorUrl, { repeat: [14 / 1.1, 7 / 1.1] })
@@ -343,7 +350,9 @@ export class Stage {
   buildCases() {
     disposeChildren(this.caseGroup, false)
     this.shelfSlots = []
+    this.ornaments = new Map()
     const cases = this.wall.bookcases
+    if (this.style?.builtIn) return this.buildBuiltInCases(cases)
     const total = cases.length * CASE_W + (cases.length - 1) * CASE_GAP
     this.extent = { left: -total / 2, right: total / 2, height: 0 }
     cases.forEach((bc, ci) => {
@@ -382,6 +391,10 @@ export class Stage {
       add(INNER, BOARD, DEPTH - 0.012, SIDE, H - BOARD, 0.008, false)
       this.caseGroup.add(g)
     })
+    this.finishCases()
+  }
+
+  finishCases() {
     this.pileSlot = { key: PILE_KEY, pile: true }
     this.placePile()
     this.lists = [
@@ -391,12 +404,62 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true
   }
 
+  // Estilo empotrado («Señorial», library.js): un solo mueble de pared a pared, con escalera y objetos
+  buildBuiltInCases(cases) {
+    this.libMats ||= libraryMaterials()
+    const built = buildBuiltIn(cases, {
+      woodMat: this.woodMat, backMat: this.backMat, mats: this.libMats, woodBox,
+      inner: INNER, board: BOARD, clear: CLEAR, depth: DEPTH,
+    })
+    this.caseGroup.add(built.group)
+    this.shelfSlots = built.slots
+    this.extent = { left: built.extent.left, right: built.extent.right, height: built.extent.height }
+    // Escalera corrediza apoyada en el último módulo, del lado contrario a la ventana
+    const side = this.style.sun === 'left' ? 1 : -1
+    const ladder = buildLadder({ rail: built.rail, floorZ: DEPTH + 0.62, woodMat: this.woodMat })
+    ladder.position.x = side * (built.extent.right - BUILT_IN.end - 0.32)
+    this.caseGroup.add(ladder)
+    // Una luz cálida por módulo, delante y arriba, para que la luz de las baldas alcance a los libros
+    cases.slice(0, 8).forEach((_, ci) => {
+      const x = built.extent.left + BUILT_IN.end + ci * (INNER + BUILT_IN.pilaster) + INNER / 2
+      const l = new THREE.SpotLight(0xffc483, 1.6, 4, 0.75, 0.9, 2)
+      l.position.set(x, built.extent.top - 0.05, DEPTH + 0.55)
+      l.target.position.set(x, BUILT_IN.base + 0.3, 0)
+      this.caseGroup.add(l, l.target)
+    })
+    for (const slot of this.shelfSlots) {
+      const items = shelfOrnaments(slot.shelf.id, this.libMats)
+      items.forEach((o) => { o.object.visible = false; this.caseGroup.add(o.object) })
+      this.ornaments.set(slot.key, items)
+    }
+    this.finishCases()
+  }
+
+  // Coloca los objetos de cada balda en el hueco que dejan los libros (de derecha a izquierda)
+  placeOrnaments() {
+    if (!this.ornaments?.size) return
+    for (const slot of this.shelfSlots) {
+      const items = this.ornaments.get(slot.key)
+      if (!items) continue
+      let right = slot.x1 - 0.03
+      const limit = (slot.booksEnd ?? slot.x0) + 0.04
+      for (const o of items) {
+        const fits = right - o.width >= limit
+        o.object.visible = fits
+        if (!fits) continue
+        o.object.position.set(right - o.width / 2, slot.y, 0.03 + (o.depth || 0.1) / 2)
+        right -= o.width + 0.03
+      }
+    }
+  }
+
   // La pila de pendientes va en el suelo, del lado de la ventana; en móvil (vertical), delante del mueble
   placePile() {
     if (!this.pileSlot) return
     const portrait = this.camera.aspect < 1
     const side = this.style?.sun === 'right' ? 1 : -1
     if (portrait) Object.assign(this.pileSlot, { x: this.extent.left + 0.06, z: DEPTH + 0.45 })
+    else if (this.style?.builtIn) Object.assign(this.pileSlot, { x: side < 0 ? this.extent.left + 0.2 : this.extent.right - 0.65, z: BUILT_IN.cabinet + 0.3 })
     else Object.assign(this.pileSlot, { x: side < 0 ? this.extent.left - 0.42 : this.extent.right + 0.18, z: 0.62 })
     this.portrait = portrait
   }
@@ -453,6 +516,7 @@ export class Stage {
       if (list.slot.pile) this.layoutPile(list, books, gap?.key === list.key ? gap : null)
       else this.layoutShelf(list, books, gap?.key === list.key ? gap : null)
     }
+    this.placeOrnaments()
     if (snap) {
       for (const rec of this.records.values()) {
         if (!rec.target) continue
@@ -493,6 +557,7 @@ export class Stage {
       }
       x += w + 0.0008 + shift
     })
+    list.slot.booksEnd = x
   }
 
   layoutPile(list, books, gap) {
@@ -535,6 +600,7 @@ export class Stage {
   // Los modelos hechos por artistas (models.js) se cargan aparte y aparecen cuando llegan.
   buildDecor() {
     if (!this.style || !this.extent) return
+    if (this.style.builtIn) return this.buildBuiltInDecor()
     disposeChildren(this.decorGroup)
     const build = (this.decorBuild = (this.decorBuild || 0) + 1)
     const { left, right, height } = this.extent
@@ -637,6 +703,75 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true
   }
 
+  // Decoración del estilo empotrado: el mueble ocupa la pared, así que todo va delante o al lado.
+  // Ventana con cortinas del lado de la luz; sofá de cuero y mesita delante, en la esquina;
+  // alfombra de lana cruda. El cuadro, la planta y el jarrón ya están en las baldas (objetos).
+  buildBuiltInDecor() {
+    disposeChildren(this.decorGroup)
+    const build = (this.decorBuild = (this.decorBuild || 0) + 1)
+    const { left, right } = this.extent
+    const sunSide = this.style.sun === 'left' ? -1 : 1
+    const edge = sunSide < 0 ? left : right
+    const d = this.decor
+    const place = (name, setup) => {
+      const holder = new THREE.Group()
+      this.decorGroup.add(holder)
+      loadModel(name).then((obj) => {
+        if (build !== this.decorBuild || this.disposed) return
+        setup(obj, holder)
+        holder.add(obj)
+        this.invalidate(true)
+      }).catch((error) => console.warn(`No se pudo cargar el modelo ${name}`, error))
+      return holder
+    }
+
+    if (d.includes('ventana')) {
+      const { object } = makeWindow()
+      object.scale.set(1.1, 1.75, 1)
+      object.position.set(edge + sunSide * 0.85, 1.45, -0.02)
+      this.decorGroup.add(object)
+      for (const dx of [0.3, 1.4]) {
+        const c = makeCurtain(0.62, 2.9)
+        c.position.set(edge + sunSide * dx, 0, 0.16)
+        this.decorGroup.add(c)
+      }
+    }
+    if (d.includes('sillon')) {
+      const h = place('sofa_cuero', () => {})
+      h.position.set(edge - sunSide * 0.3, 0, 2.6)
+      h.rotation.y = -sunSide * 0.75
+    }
+    if (d.includes('mesita')) {
+      const { object: table, top } = makeSideTable(this.woodMat.clone(), { height: 0.6 })
+      table.position.set(edge - sunSide * 0.55, 0, 1.65)
+      table.scale.setScalar(0.85)
+      this.decorGroup.add(table)
+      const bowl = new THREE.Mesh(
+        new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.08, 0.03], [0.1, 0.075], [0.095, 0.075], [0.075, 0.035], [0, 0.012]].map(([x, y]) => new THREE.Vector2(x, y)), 40),
+        new THREE.MeshPhysicalMaterial({ color: 0x17130f, roughness: 0.3, clearcoat: 1 }),
+      )
+      bowl.position.set(table.position.x, top * 0.85, table.position.z)
+      bowl.castShadow = true
+      this.decorGroup.add(bowl)
+    }
+    if (d.includes('lampara')) {
+      const l = makeLamp()
+      l.position.set(edge + sunSide * 0.25, 0, 0.75)
+      this.decorGroup.add(l)
+    }
+    if (d.includes('planta')) {
+      const h = place('planta', (o) => o.scale.setScalar(1.15))
+      h.position.set(edge + sunSide * 1.5, 0, 0.5)
+    }
+    if (d.includes('alfombra')) {
+      const r = makeRug(this.loader, Math.max(2.4, right - left - 0.8), 2.0, { plain: true })
+      r.position.set((left + right) / 2 - sunSide * 0.3, 0, BUILT_IN.cabinet + 1.75)
+      this.decorGroup.add(r)
+    }
+    this.decorReach = 0.3
+    this.renderer.shadowMap.needsUpdate = true
+  }
+
   // ------------------------------------------------------------------ cámara
   fitCamera() {
     if (!this.extent) return
@@ -644,13 +779,15 @@ export class Stage {
     // Que quepan el mueble, la pila y los objetos más cercanos (lámpara, planta)
     // En vertical (móvil) manda el mueble: la decoración puede quedar cortada
     const portrait = this.camera.aspect < 1
-    const w = right - left + (portrait ? 0.12 : 2 * (this.decorReach || 0.75))
-    const h = height + (portrait ? 0.1 : 0.45)
+    // Mueble empotrado: encuadre cerrado, como una foto de la librería (el sillón queda en el borde)
+    const tight = this.style?.builtIn
+    const w = right - left + (portrait ? 0.12 : tight ? 0.1 : 2 * (this.decorReach || 0.75))
+    const h = height + (portrait ? 0.1 : tight ? 0.05 : 0.45)
     const vFov = (this.camera.fov * Math.PI) / 180
     const distH = h / 2 / Math.tan(vFov / 2)
     const distW = w / 2 / (Math.tan(vFov / 2) * this.camera.aspect)
     this.baseDist = Math.max(distH, distW) + DEPTH
-    this.lookAt = new THREE.Vector3((left + right) / 2, height * 0.5, 0.15)
+    this.lookAt = new THREE.Vector3((left + right) / 2, height * (tight && !portrait ? 0.47 : 0.5), 0.15)
     this.updateCamera()
   }
 
@@ -804,7 +941,7 @@ export class Stage {
 
     let target = null
     for (const slot of this.shelfSlots) {
-      if (p.x >= slot.x0 - 0.05 && p.x <= slot.x1 + 0.05 && p.y >= slot.y - 0.04 && p.y <= slot.y + CLEAR + 0.02) {
+      if (p.x >= slot.x0 - 0.05 && p.x <= slot.x1 + 0.05 && p.y >= slot.y - 0.04 && p.y <= slot.y + (slot.clear || CLEAR) + 0.02) {
         const list = this.lists.find((l) => l.key === slot.key)
         const others = list.books.filter((b) => b.id !== rec.book.id)
         let index = others.length
@@ -927,6 +1064,7 @@ export class Stage {
     Promise.all(Object.values(this.envCache)).then((envs) => envs.forEach((t) => t.dispose()))
     this.shared.cover.dispose(); this.shared.pages.map?.dispose(); this.shared.pages.dispose()
     this.woodMat.dispose(); this.backMat.dispose(); this.metalMat.dispose()
+    if (this.libMats) disposeLibraryMaterials(this.libMats)
     this.pmrem.dispose()
     disposeModels()
     this.fx.dispose()
@@ -957,12 +1095,15 @@ function woodBox(w, h, d, vertical) {
   return geo
 }
 
+// userData.shared = true: no se libera nada; 'material': se libera la geometría pero no el material.
+// Con deep = false solo se liberan los materiales propios de una pieza (userData.owned).
 function disposeChildren(group, deep = true) {
   group.traverse((o) => {
-    if (o === group || o.userData.shared) return
+    if (o === group || o.userData.shared === true) return
     o.geometry?.dispose()
-    if (deep && o.material) {
+    if (o.material && o.userData.shared !== 'material') {
       ;[].concat(o.material).forEach((m) => {
+        if (!deep && !m.userData.owned) return
         ;['map', 'bumpMap'].forEach((k) => { if (m[k]?.isCanvasTexture) m[k].dispose() })
         m.dispose()
       })

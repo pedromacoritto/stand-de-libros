@@ -10,6 +10,7 @@
 // Uso (no hace falta para arrancar la app: los .glb ya están en el repo):
 //   npm i --no-save @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer sharp
 //   node script/modelos_3d.mjs
+//   SOLO=sofa_cuero node script/modelos_3d.mjs   (solo un modelo)
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import { dedup, prune, weld, resample, textureCompress, meshopt, flatten, join, simplify } from '@gltf-transform/functions'
@@ -34,6 +35,7 @@ const MODELS = {
   lampara_tiffany: { src: 'StainedGlassLamp', size: 512, gltf: 'glTF-JPG-PNG', simplify: 0.5, error: 0.004 },
   lampara_globo: { src: 'IridescenceLamp', size: 1024 },
   aplique_granero: { src: 'AnisotropyBarnLamp', size: 512 },
+  sofa_cuero: { src: 'SheenWoodLeatherSofa', size: 512, simplify: 0.5 },
 }
 
 await MeshoptEncoder.ready
@@ -46,6 +48,7 @@ const io = new NodeIO(fetch)
 
 await mkdir(OUT, { recursive: true })
 for (const [name, cfg] of Object.entries(MODELS)) {
+  if (process.env.SOLO && !process.env.SOLO.split(',').includes(name)) continue
   const url = cfg.gltf
     ? `${BASE}/${cfg.src}/${cfg.gltf}/${cfg.src}.gltf`
     : `${BASE}/${cfg.src}/glTF-Binary/${cfg.src}.glb`

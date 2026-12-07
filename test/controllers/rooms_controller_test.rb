@@ -62,6 +62,11 @@ class RoomsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [], @room.reload.decor
   end
 
+  test "saves the built-in library style" do
+    patch room_path(@room), params: { style: "senorial" }
+    assert_equal "senorial", @room.reload.style
+  end
+
   test "rejects unknown decoration" do
     patch room_path(@room), params: { decor: %w[piscina] }
     assert_equal [], @room.reload.decor
