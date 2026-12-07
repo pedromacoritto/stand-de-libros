@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, defineAsyncComponent } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import AppLayout from '../../components/AppLayout.vue'
 import Bookcase from '../../components/Bookcase.vue'
@@ -10,6 +10,10 @@ import WallBar from '../../components/WallBar.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
 import Bookcase3D from '../../components/real/Bookcase3D.vue'
+import { webglAvailable } from '../../components/three/webgl.js'
+
+// Three.js y la escena 3D van en un archivo aparte: solo se descargan si se elige la versión 3D
+const Room3D = defineAsyncComponent(() => import('../../components/three/Room3D.vue'))
 
 const props = defineProps({
   styles: { type: Array, required: true },
@@ -19,6 +23,7 @@ const props = defineProps({
 })
 
 const versions = [
+  { value: '3d', label: '3D', hint: 'Luz, sombras y materiales reales (WebGL). Pide algo más de GPU' },
   { value: 'realista', label: 'Realista 2.5D', hint: 'Perspectiva, luz y texturas fotográficas' },
   { value: 'ilustrada', label: 'Ilustrada', hint: 'La vista clásica, plana y dibujada' },
 ]
@@ -27,10 +32,18 @@ const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico', n
 // Versión visual guardada en el perfil: "realista" (2.5D) o "ilustrada" (la de siempre)
 const page = usePage()
 const version = ref(page.props.current_user?.scene_version || 'realista')
-const realistic = computed(() => version.value === 'realista')
+// Sin WebGL (o si la GPU falla) la versión 3D se muestra como la 2.5D
+const noWebgl = ref(false)
+const is3d = computed(() => version.value === '3d' && !noWebgl.value)
+const realistic = computed(() => version.value !== 'ilustrada')
+function chooseVersion3d() {
+  if (!webglAvailable()) noWebgl.value = true
+}
+if (version.value === '3d' && typeof document !== 'undefined') chooseVersion3d()
 function chooseVersion(v) {
   if (v === version.value) return
   version.value = v
+  if (v === '3d') chooseVersion3d()
   router.patch('/preferences', { scene_version: v }, { preserveScroll: true, preserveState: true })
 }
 
@@ -74,7 +87,11 @@ function move({ id, shelfId, position }) {
 <template>
   <Head title="Mi pared" />
   <AppLayout>
-    <component :is="realistic ? RoomScene3D : RoomScene" :style-name="style" :decor="decor">
+    <component
+      :is="is3d ? Room3D : realistic ? RoomScene3D : RoomScene" :style-name="style" :decor="decor"
+      v-bind="is3d ? { room: wall, pile: pileState, selectedId } : {}"
+      v-on="is3d ? { select: (b) => (selectedId = b.id), move, add: (s) => (addingTo = s), unsupported: () => (noWebgl = true) } : {}"
+    >
       <template #overlay>
         <WallBar :rooms="rooms" :room="room" :decor="decor" @decor="setDecor" />
         <div class="pickers">
@@ -94,14 +111,17 @@ function move({ id, shelfId, position }) {
         <p v-if="isEmpty && !pileState.books.length" class="hint">Pulsa el <strong>+</strong> de una balda para buscar un libro y colocarlo.</p>
         <p v-else-if="isEmpty" class="hint">Arrastra libros desde la pila del suelo a las baldas.</p>
         <p v-else class="hint subtle">Haz clic en un lomo para ver sus opciones, o arrástralo para cambiarlo de sitio.</p>
-        <BookPile :pile="pileState" :realistic="realistic" @select="selectedId = $event.id" @move="move" />
+        <p v-if="version === '3d' && noWebgl" class="notice">Tu navegador no puede mostrar la vista 3D; te enseñamos la 2.5D.</p>
+        <BookPile v-if="!is3d" :pile="pileState" :realistic="realistic" @select="selectedId = $event.id" @move="move" />
       </template>
 
+      <template v-if="!is3d">
         <component
           :is="realistic ? Bookcase3D : Bookcase"
           v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
           @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
         />
+      </template>
     </component>
 
     <BookPanel v-if="selected" :book="selected" @close="selectedId = null" />
@@ -115,8 +135,16 @@ function move({ id, shelfId, position }) {
   margin: 0; padding: 0.4rem 0.8rem; border-radius: 6px;
   background: rgba(255,255,255,.75); font-size: 0.9rem;
 }
+.notice {
+  position: absolute; z-index: 3; bottom: 1rem; left: 50%; transform: translateX(-50%);
+  margin: 0; padding: .4rem .8rem; border-radius: 6px; background: rgba(255,255,255,.85); font-size: .8rem;
+}
 .hint.subtle { background: rgba(255,255,255,.55); font-size: .8rem; }
-@media (max-width: 1000px) { .hint.subtle { display: none; } }
+@media (max-width: 1000px) { .notice {
+  position: absolute; z-index: 3; bottom: 1rem; left: 50%; transform: translateX(-50%);
+  margin: 0; padding: .4rem .8rem; border-radius: 6px; background: rgba(255,255,255,.85); font-size: .8rem;
+}
+.hint.subtle { display: none; } }
 .pickers { position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
 .version-picker {
   display: flex; padding: .25rem; border-radius: 999px; background: rgba(255,255,255,.88); font-size: .8rem;

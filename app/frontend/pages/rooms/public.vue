@@ -1,14 +1,20 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, defineAsyncComponent } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import Bookcase from '../../components/Bookcase.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
 import Bookcase3D from '../../components/real/Bookcase3D.vue'
+import { webglAvailable } from '../../components/three/webgl.js'
+
+const Room3D = defineAsyncComponent(() => import('../../components/three/Room3D.vue'))
 
 const props = defineProps({ room: { type: Object, required: true } })
 // Se ve con la versión que eligió el dueño de la pared
 const realistic = computed(() => props.room.scene_version !== 'ilustrada')
+const noWebgl = ref(props.room.scene_version === '3d' && typeof document !== 'undefined' && !webglAvailable())
+const is3d = computed(() => props.room.scene_version === '3d' && !noWebgl.value)
+const emptyPile = { books: [] }
 
 const statusLabels = { por_leer: 'Por leer', leyendo: 'Leyendo', leido: 'Leído', abandonado: 'Abandonado' }
 const selected = ref(null)
@@ -16,7 +22,11 @@ const selected = ref(null)
 
 <template>
   <Head :title="room.name" />
-  <component :is="realistic ? RoomScene3D : RoomScene" :style-name="room.style" :decor="room.decor || []" full-height>
+  <component
+    :is="is3d ? Room3D : realistic ? RoomScene3D : RoomScene" :style-name="room.style" :decor="room.decor || []" full-height
+    v-bind="is3d ? { room, pile: emptyPile, readonly: true, selectedId: selected?.id ?? null } : {}"
+    v-on="is3d ? { select: (b) => (selected = b), unsupported: () => (noWebgl = true) } : {}"
+  >
     <template #overlay>
       <header class="public-head">
         <h1>{{ room.name }}</h1>
@@ -34,10 +44,12 @@ const selected = ref(null)
         </div>
       </div>
     </template>
-    <component
-      :is="realistic ? Bookcase3D : Bookcase"
-      v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event"
-    />
+    <template v-if="!is3d">
+      <component
+        :is="realistic ? Bookcase3D : Bookcase"
+        v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event"
+      />
+    </template>
 
   </component>
 </template>

@@ -1,5 +1,5 @@
 class User < ApplicationRecord
-  SCENE_VERSIONS = %w[realista ilustrada].freeze
+  SCENE_VERSIONS = %w[3d realista ilustrada].freeze
 
   has_secure_password
   has_many :sessions, dependent: :destroy

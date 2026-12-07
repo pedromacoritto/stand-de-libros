@@ -1,0 +1,102 @@
+<script setup>
+// Vista 3D (WebGL). Este componente y Three.js se cargan aparte, solo si el usuario elige la versión 3D.
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Stage } from './stage.js'
+import { webglAvailable } from './webgl.js'
+
+const props = defineProps({
+  room: { type: Object, required: true }, // { bookcases: [{ shelves: [{ id, books }] }] }
+  pile: { type: Object, default: () => ({ books: [] }) },
+  styleName: { type: String, required: true },
+  decor: { type: Array, default: () => [] },
+  selectedId: { type: Number, default: null },
+  readonly: { type: Boolean, default: false },
+  fullHeight: { type: Boolean, default: false },
+})
+const emit = defineEmits(['select', 'move', 'add', 'unsupported'])
+
+const canvas = ref(null)
+const stage = shallowRef(null)
+const loading = ref(true)
+const anchors = ref([])
+const hover = ref(null)
+
+onMounted(async () => {
+  if (!webglAvailable()) return emit('unsupported')
+  const fine = window.matchMedia('(pointer: fine)').matches && (navigator.hardwareConcurrency || 4) >= 4
+  try {
+    stage.value = new Stage(canvas.value, {
+      readonly: props.readonly,
+      quality: fine ? 'high' : 'low',
+      onSelect: (book) => emit('select', book),
+      onMove: (m) => emit('move', m),
+      onAnchors: (list) => { anchors.value = list },
+      onHover: (book, at) => { hover.value = book && at ? { book, ...at } : book ? hover.value : null },
+      onLost: () => emit('unsupported'),
+    })
+    stage.value.setData(props.room, props.pile)
+    await stage.value.setStyle(props.styleName, props.decor)
+    stage.value.setSelected(props.selectedId)
+  } catch (error) {
+    console.error(error)
+    emit('unsupported')
+  } finally {
+    loading.value = false
+  }
+})
+onBeforeUnmount(() => stage.value?.dispose())
+
+watch(() => [props.styleName, props.decor], () => stage.value?.setStyle(props.styleName, props.decor), { deep: true })
+watch(() => [props.room, props.pile], () => stage.value?.setData(props.room, props.pile))
+watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
+</script>
+
+<template>
+  <section class="room room-webgl" :class="{ full: fullHeight }" :data-style="styleName">
+    <canvas ref="canvas" class="gl" aria-label="Estantería en 3D: haz clic en un libro para ver sus opciones" />
+    <template v-if="!readonly">
+      <button
+        v-for="a in anchors" :key="a.shelf.id" type="button" class="add" title="Añadir un libro a esta balda"
+        :style="{ transform: `translate(${a.x}px, ${a.y}px) translate(-50%, -50%)` }" @click="emit('add', a.shelf)"
+      >+</button>
+    </template>
+    <div v-if="hover" class="tip" :style="{ transform: `translate(${hover.x + 14}px, ${hover.y + 18}px)` }">
+      <strong>{{ hover.book.title }}</strong><span v-if="hover.book.authors?.length"> · {{ hover.book.authors[0] }}</span>
+    </div>
+    <div class="vignette" aria-hidden="true" />
+    <div v-if="loading" class="loading">Preparando la habitación en 3D…</div>
+    <slot name="overlay" />
+  </section>
+</template>
+
+<style scoped>
+.room-webgl {
+  position: relative;
+  height: calc(100vh - 60px);
+  min-height: 520px;
+  overflow: hidden;
+  background: #1a1612;
+}
+.room-webgl.full { height: 100vh; }
+.gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.vignette {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 85% 80% at 50% 45%, transparent 60%, rgba(0,0,0,.28));
+}
+.add {
+  position: absolute; left: 0; top: 0; z-index: 2;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 1px dashed rgba(255,255,255,.55); background: rgba(0,0,0,.18); color: rgba(255,255,255,.85);
+  font-size: 1.1rem; line-height: 1; cursor: pointer; opacity: .55; transition: opacity .15s, background .15s;
+}
+.add:hover, .add:focus-visible { opacity: 1; background: rgba(0,0,0,.4); }
+.tip {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none;
+  max-width: 280px; padding: .35rem .6rem; border-radius: 6px;
+  background: rgba(20,18,15,.85); color: #fff; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.loading {
+  position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
+  color: #e9e2d6; font-size: .95rem; background: #1a1612;
+}
+</style>
