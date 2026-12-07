@@ -15,6 +15,11 @@ class PreferencesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "ilustrada", @user.reload.scene_version
   end
 
+  test "can choose the 3D version" do
+    patch preferences_path, params: { scene_version: "3d" }
+    assert_equal "3d", @user.reload.scene_version
+  end
+
   test "rejects unknown versions" do
     patch preferences_path, params: { scene_version: "pixel-art" }
     assert_equal "realista", @user.reload.scene_version
