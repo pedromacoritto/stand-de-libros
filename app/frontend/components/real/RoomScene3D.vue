@@ -11,7 +11,7 @@ const props = defineProps({
 })
 
 // Lado por el que entra la luz en cada estilo (coincide con --light-x de app.css)
-const LIGHT_RIGHT = ['rustico', 'clasico', 'industrial', 'biblioteca']
+const LIGHT_RIGHT = ['rustico', 'clasico', 'industrial', 'biblioteca', 'senorial']
 const lightSide = computed(() => (LIGHT_RIGHT.includes(props.styleName) ? 'right' : 'left'))
 const has = (item) => props.decor.includes(item)
 
@@ -167,7 +167,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
 .room3d[data-style="rustico"] { --wall-tex: url("../../assets/textures/real/brick.webp"); --wall-tex-size: 300px; --wall-blend: luminosity; }
 .room3d[data-style="clasico"] { --wall-tex: url("../../assets/textures/wallpaper.svg"); --wall-tex-size: auto; --wall-blend: normal; }
-.room3d[data-style="nordico"], .room3d[data-style="biblioteca"] { --wall-tex: url("../../assets/textures/real/panel-v.webp"); --wall-tex-size: 360px auto; }
+.room3d[data-style="nordico"], .room3d[data-style="biblioteca"], .room3d[data-style="senorial"] { --wall-tex: url("../../assets/textures/real/panel-v.webp"); --wall-tex-size: 360px auto; }
 .room3d[data-style="industrial"] { --wall-tex: url("../../assets/textures/real/concrete.webp"); --wall-tex-size: 600px; }
 
 .world {

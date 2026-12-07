@@ -31,6 +31,7 @@ Solo se descargan si la pared usa ese objeto.
 | `taza.glb` | DiffuseTransmissionTeacup | Poly Haven y Eric Chadwick | CC0 1.0 |
 | `sillon_mango.glb`, `sillon_pavo.glb` | SheenChair | Eric Chadwick, Wayfair LLC | CC0 1.0 |
 | `sillon_damasco.glb` | ChairDamaskPurplegold | Eric Chadwick, © Wayfair | CC BY 4.0 |
+| `sofa_cuero.glb` | SheenWoodLeatherSofa | Original: Fran Calvente (Poly Haven, «sofa_03»). Mejoras: Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH | CC0 1.0 (original) + CC BY 4.0 (mejoras) |
 | `lampara_tiffany.glb` | StainedGlassLamp | Eric Chadwick, © Wayfair | CC BY 4.0 |
 | `lampara_globo.glb` | IridescenceLamp | Eric Chadwick, © Wayfair LLC | CC BY 4.0 |
 | `aplique_granero.glb` | AnisotropyBarnLamp | Eric Chadwick, © 2023 Wayfair LLC | CC BY 4.0 |

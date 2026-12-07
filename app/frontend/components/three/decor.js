@@ -151,8 +151,13 @@ export function makePlant() {
 }
 
 // Alfombra tejida con su cenefa
-export function makeRug(loader, width = 2.4, depth = 1.6) {
-  const pattern = canvasTexture(512, 340, (c, w, h) => {
+// `plain`: alfombra lisa de lana cruda con una cenefa fina (estilo «Señorial»)
+export function makeRug(loader, width = 2.4, depth = 1.6, { plain = false } = {}) {
+  const pattern = plain ? canvasTexture(512, 340, (c, w, h) => {
+    c.fillStyle = '#cbbda4'; c.fillRect(0, 0, w, h)
+    c.strokeStyle = '#a8977a'; c.lineWidth = 3; c.strokeRect(16, 16, w - 32, h - 32)
+    c.strokeStyle = '#b8a98d'; c.lineWidth = 1.5; c.strokeRect(24, 24, w - 48, h - 48)
+  }) : canvasTexture(512, 340, (c, w, h) => {
     c.fillStyle = '#8a3a28'; c.fillRect(0, 0, w, h)
     const bands = [[0, '#6f2e20'], [14, '#d9bd88'], [19, '#6f2e20'], [27, '#a84e36']]
     bands.forEach(([inset, col]) => { c.fillStyle = col; c.fillRect(inset, inset, w - inset * 2, h - inset * 2) })
@@ -204,4 +209,29 @@ export function makeSideTable(woodMaterial, { metal = null, height = 0.56 } = {}
     g.add(stem)
   }
   return { object: g, top: height }
+}
+
+// Cortina de lino: paño con pliegues verticales, algo translúcido (la luz de la ventana la atraviesa)
+export function makeCurtain(width = 0.6, height = 2.8) {
+  const cloth = canvasTexture(64, 256, (c, w, h) => {
+    c.fillStyle = '#e8dcc4'; c.fillRect(0, 0, w, h)
+    for (let i = 0; i < 400; i++) {
+      c.fillStyle = `rgba(${Math.random() < 0.5 ? '255,250,240' : '150,130,100'},0.08)`
+      c.fillRect(Math.random() * w, 0, 1, h)
+    }
+  })
+  const mat = new THREE.MeshStandardMaterial({
+    map: cloth, roughness: 0.95, side: THREE.DoubleSide,
+    emissive: lin('#ffe8c4'), emissiveIntensity: 0.22,
+  })
+  const geo = new THREE.PlaneGeometry(width, height, 64, 1)
+  const pos = geo.attributes.position
+  const folds = Math.max(3, Math.round(width / 0.11))
+  for (let k = 0; k < pos.count; k++) {
+    const u = pos.getX(k) / width + 0.5
+    pos.setZ(k, Math.sin(u * folds * Math.PI * 2) * 0.03)
+  }
+  geo.computeVertexNormals()
+  geo.translate(0, height / 2, 0)
+  return mesh(geo, mat)
 }

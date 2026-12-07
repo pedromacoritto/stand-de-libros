@@ -43,6 +43,8 @@ FORZAR=1 bin/rails lomos:generar   # todos otra vez
 - Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
 - Iluminación horneada en la vista 3D.
+- **Progresión por niveles de lectura.** Se empieza con un solo estante y, al terminar libros o cumplir metas (reto anual, rachas, géneros o autores nuevos), se desbloquean más baldas, módulos, paredes enteras, decoración, la escalera corrediza y hasta un altillo o segundo piso con escalera. Cada hito puede abrir una zona especial (vitrina de favoritos, rincón de lectura). Ideas para que no frustre: modo libre opcional para quien quiera todo desde el principio, recompensas solo cosméticas y nunca impedir guardar un libro (lo que no cabe va a la pila del suelo).
+- En móvil, la vista 3D de una pared muy ancha (4-5 módulos) se ve pequeña: estaría bien poder desplazarse por el mueble o acercarse a un módulo.
 
 ## Búsqueda de libros
 

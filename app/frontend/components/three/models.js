@@ -13,6 +13,7 @@ import sillonDamascoUrl from '../../assets/3d/models/sillon_damasco.glb?url'
 import lamparaTiffanyUrl from '../../assets/3d/models/lampara_tiffany.glb?url'
 import lamparaGloboUrl from '../../assets/3d/models/lampara_globo.glb?url'
 import apliqueUrl from '../../assets/3d/models/aplique_granero.glb?url'
+import sofaCueroUrl from '../../assets/3d/models/sofa_cuero.glb?url'
 
 export const MODEL_URLS = {
   planta: plantaUrl,
@@ -24,6 +25,7 @@ export const MODEL_URLS = {
   lampara_tiffany: lamparaTiffanyUrl,
   lampara_globo: lamparaGloboUrl,
   aplique_granero: apliqueUrl,
+  sofa_cuero: sofaCueroUrl,
 }
 
 let loader

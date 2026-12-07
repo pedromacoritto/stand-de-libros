@@ -27,7 +27,7 @@ const versions = [
   { value: 'realista', label: 'Realista 2.5D', hint: 'Perspectiva, luz y texturas fotográficas' },
   { value: 'ilustrada', label: 'Ilustrada', hint: 'La vista clásica, plana y dibujada' },
 ]
-const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico', nordico: 'Nórdico', industrial: 'Industrial', biblioteca: 'Biblioteca' }
+const labels = { moderno: 'Moderno', rustico: 'Rústico', clasico: 'Clásico', nordico: 'Nórdico', industrial: 'Industrial', biblioteca: 'Biblioteca', senorial: 'Señorial' }
 
 // Versión visual guardada en el perfil: "realista" (2.5D) o "ilustrada" (la de siempre)
 const page = usePage()

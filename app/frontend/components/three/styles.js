@@ -39,6 +39,15 @@ export const STYLES = {
     scan: { wall: 'pared_paneles', floor: 'suelo_parquet' },
     hdri: 'apartment', sun: 'right', exposure: 1.2,
   },
+  // Biblioteca de casa señorial: librería empotrada de nogal oscuro de pared a pared (library.js),
+  // suelo de espiga, luz de tarde por la ventana y tiras LED cálidas bajo las baldas.
+  senorial: {
+    builtIn: true,
+    wall: { kind: 'panel', color: '#2a1a10' }, baseboard: '#160d07',
+    floor: { kind: 'herringbone', color: '#6a4a30', roughness: 0.42, clearcoat: 0.3 }, wood: { color: '#33200f', roughness: 0.5 },
+    scan: { wall: 'pared_paneles' },
+    hdri: 'apartment', sun: 'left', exposure: 0.9, envIntensity: 0.25,
+  },
 }
 
 export const styleFor = (name) => STYLES[name] || STYLES.moderno
