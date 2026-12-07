@@ -26,6 +26,24 @@ Fase 2: libros en las baldas (búsqueda por título, autor o ISBN; lomos con med
 Fase 3: panel del libro (estado, progreso, favorito, valoración, nota) y arrastrar entre baldas.
 Fase 4: varias paredes, foto del lomo, enlace público de solo lectura e importación desde Goodreads.
 
+### Lomos automáticos
+
+Al añadir un libro se genera su lomo a partir de la portada (`SpineDesigner`, en segundo plano con `SpineDesignJob`): color de fondo, tinta del título sacada de la propia portada si se lee bien, color de acento, franjas de cabecera y pie si la portada las tiene, y la editorial al pie (su nombre o su inicial como sello si no cabe). Las tres escenas (ilustrada, realista 2.5D y 3D) dibujan el mismo diseño. La foto del lomo subida por el usuario sigue teniendo prioridad.
+
+Para generar los lomos de los libros que ya estaban en la base de datos:
+
+```bash
+bin/rails lomos:generar            # solo los que no tienen lomo generado
+FORZAR=1 bin/rails lomos:generar   # todos otra vez
+```
+
+## Pendiente
+
+- **Ver la tapa al pasar el ratón por un lomo.** Propuesta: tras un instante con el ratón encima, el libro sale un poco de la balda y gira para enseñar la portada (en 3D de verdad en la vista 3D, con CSS 3D en la 2.5D), con una ficha pequeña al lado: título, autor, estado y progreso. Sin bloquear el clic ni el arrastre. En móvil, con una pulsación larga.
+- Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
+- App instalable (PWA) que funcione sin conexión.
+- Iluminación horneada en la vista 3D.
+
 ## Búsqueda de libros
 
 La búsqueda usa Google Books y, si no hay resultados, Open Library. Sin API key Google Books comparte una cuota muy pequeña, así que conviene crear una en Google Cloud (API "Books API") y definir `GOOGLE_BOOKS_API_KEY` (o `google_books.api_key` en las credenciales de Rails).

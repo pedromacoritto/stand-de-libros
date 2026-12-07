@@ -5,6 +5,7 @@ class BookSearchTest < ActiveSupport::TestCase
     "id" => "abc123",
     "volumeInfo" => {
       "title" => "Cien años de soledad", "authors" => [ "Gabriel García Márquez" ], "pageCount" => 471,
+      "publisher" => "Debolsillo",
       "industryIdentifiers" => [ { "type" => "ISBN_13", "identifier" => "9788497592208" } ],
       "imageLinks" => { "thumbnail" => "http://books.google.com/cover.jpg" },
       "dimensions" => { "height" => "24.00 cm", "thickness" => "2.74 cm" }
@@ -24,6 +25,7 @@ class BookSearchTest < ActiveSupport::TestCase
     assert_equal "https://books.google.com/cover.jpg", result[:cover_url]
     assert_equal 240, result[:height_mm]
     assert_equal 27, result[:thickness_mm]
+    assert_equal "Debolsillo", result[:publisher]
   end
 
   test "falls back to Open Library when Google fails" do

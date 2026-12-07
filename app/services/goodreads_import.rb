@@ -60,9 +60,9 @@ class GoodreadsImport
       authors = [ row["Author"], *row["Additional Authors"].to_s.split(",") ].map { |a| a.to_s.strip }.compact_blank
       Book.create!(
         source: "goodreads", external_id: row["Book Id"].to_s, title: title, authors: authors,
-        isbn13: isbn13, pages: row["Number of Pages"].to_i.nonzero?,
+        isbn13: isbn13, pages: row["Number of Pages"].to_i.nonzero?, publisher: row["Publisher"].presence,
         cover_url: (isbn13 && "https://covers.openlibrary.org/b/isbn/#{isbn13}-M.jpg"),
-        # Color de paleta: no descargamos cientos de portadas de golpe
+        # Color de paleta mientras SpineDesignJob descarga la portada en segundo plano
         spine_color: SpineColor.fallback_for(title)
       )
     end

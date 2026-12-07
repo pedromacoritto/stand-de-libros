@@ -2,7 +2,7 @@
 // Libro en 3D con CSS: lomo al frente, bloque de páginas arriba y tapa lateral.
 // Cada libro tiene una "encuadernación" estable (según su id) para que la balda no parezca repetida.
 import { computed } from 'vue'
-import { bindingFor, spineInk, mixHex, isLight } from './spine.js'
+import { bindingFor, spineDesign, isLight, publisherFits } from './spine.js'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -16,13 +16,12 @@ defineEmits(['select'])
 const width = computed(() => Math.max(9, props.book.thickness_mm * props.scale))
 const height = computed(() => Math.min(props.maxHeight, props.book.height_mm * props.scale))
 const binding = computed(() => bindingFor(props.book))
-const color = computed(() => {
-  const base = props.book.spine_color || '#7a6a58'
-  return props.book.status === 'abandonado' ? mixHex(base, '#8a8780', 0.6) : base
-})
+const design = computed(() => spineDesign(props.book))
+const publisherName = computed(() => publisherFits(design.value.publisher, height.value, 6))
+const color = computed(() => design.value.bg)
 
 // Títulos dorados a fuego solo en tela o piel oscuras
-const gilt = computed(() => ['cloth', 'leather'].includes(binding.value.kind) && !isLight(color.value))
+const gilt = computed(() => !design.value.fromCover && ['cloth', 'leather'].includes(binding.value.kind) && !isLight(color.value))
 
 const style = computed(() => {
   const w = width.value
@@ -37,7 +36,12 @@ const style = computed(() => {
     '--h': `${h}px`,
     '--d': `${d}px`,
     '--color': color.value,
-    '--ink': spineInk(color.value, binding.value.kind),
+    '--ink': design.value.ink,
+    '--accent-c': design.value.accent,
+    '--accent-ink': design.value.accentInk,
+    '--head': design.value.head,
+    '--foot': design.value.foot,
+    '--foot-ink': design.value.footInk,
     // Al inclinarse se apoya en su esquina inferior izquierda y deja hueco abajo
     '--lean': `${props.lean}deg`,
     marginLeft: props.lean ? `${Math.abs(Math.sin(rad) * h) - 1}px` : undefined,
@@ -53,15 +57,20 @@ const horizontalTitle = computed(() => width.value >= 46)
 
 <template>
   <button
-    type="button" class="book3d" :class="[binding.kind, { gilt, photo: !!book.spine_photo_url, leaning: !!lean, favorite: book.favorite }]"
+    type="button" class="book3d" :class="[binding.kind, `layout-${design.layout}`, { gilt, photo: !!book.spine_photo_url, leaning: !!lean, favorite: book.favorite, 'has-head': !!design.head, 'has-foot': !!design.foot }]"
     :data-status="book.status" :style="style" :title="`${book.title}${book.authors?.[0] ? ' · ' + book.authors[0] : ''}`"
     @click="$emit('select', book)"
   >
     <span class="face spine">
       <template v-if="!book.spine_photo_url">
         <span v-if="binding.bands" class="bands" aria-hidden="true" />
-        <span class="title" :class="{ horizontal: horizontalTitle, upper: binding.upper }">{{ book.title }}</span>
+        <span v-if="design.head" class="block head" aria-hidden="true" />
+        <span v-if="design.foot" class="block foot" aria-hidden="true" />
+        <span v-else-if="design.layout === 'banda' && !design.head && author && width >= 15" class="block banda" aria-hidden="true" />
+        <span v-if="design.layout === 'filetes' && !design.head && !design.foot" class="rules" aria-hidden="true" />
+        <span class="title" :class="{ horizontal: horizontalTitle, upper: binding.upper, alone: !(author && width >= 15) }">{{ book.title }}</span>
         <span v-if="author && width >= 15" class="author">{{ author }}</span>
+        <span v-if="design.publisher && width >= 12" class="publisher" :class="{ mark: !publisherName }">{{ publisherName ? design.publisher : design.publisherMark }}</span>
       </template>
       <span class="sheen" aria-hidden="true" />
       <span v-if="book.status === 'leido'" class="sticker" aria-hidden="true" />
@@ -138,18 +147,37 @@ const horizontalTitle = computed(() => width.value >= 46)
   opacity: .75;
 }
 
-.title, .author {
-  position: relative;
+.title, .author, .publisher {
+  position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: 100%;
   writing-mode: vertical-rl; transform: rotate(180deg);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.1;
   /* tinta impresa: un poco de relieve, sin brillo plano */
   text-shadow: 0 1px 0 rgba(0,0,0,.25);
 }
-.title { flex: 1; min-height: 0; margin: 12px 0 6px; text-align: center; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; }
+/* Mismas zonas que la vista ilustrada y la 3D (ZONES en spine.js) */
+.title { top: 11%; bottom: 40%; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; }
+.title.alone { bottom: 14%; }
 .title.upper { text-transform: uppercase; font-size: 9.5px; letter-spacing: .08em; }
-.title.horizontal { writing-mode: horizontal-tb; transform: none; white-space: normal; text-align: center; line-height: 1.15; padding: 0 3px; font-size: 9.5px; }
-.author { font-size: 8.5px; opacity: .85; max-height: 30%; margin-bottom: 12%; }
-.gilt .title, .gilt .author {
+.title.horizontal { writing-mode: horizontal-tb; transform: none; white-space: normal; text-align: center; line-height: 1.15; padding: 0 3px; font-size: 9.5px; display: flex; align-items: center; width: auto; }
+.author { top: 61%; bottom: 14%; font-size: 8.5px; opacity: .9; }
+.publisher { top: 88%; bottom: 2.5%; font-size: 6px; letter-spacing: .05em; opacity: .85; text-shadow: none; }
+/* Sello de la editorial: su inicial en un círculo, en horizontal */
+.publisher.mark {
+  writing-mode: horizontal-tb; transform: none; top: auto; bottom: 3.5%;
+  width: 9px; height: 9px; line-height: 8px; border: 1px solid currentColor; border-radius: 50%;
+  font-size: 6px; font-weight: 700; letter-spacing: 0; box-sizing: border-box;
+}
+.has-foot .publisher { color: var(--foot-ink); opacity: 1; }
+.layout-banda:not(.has-head):not(.has-foot) .author { color: var(--accent-ink); opacity: 1; text-shadow: none; }
+.block { position: absolute; left: 0; right: 0; pointer-events: none; }
+.block.head { top: 0; height: 10%; background: var(--head); }
+.block.foot { bottom: 0; height: 12.5%; background: var(--foot); }
+.block.banda { top: 60%; height: 26.5%; background: var(--accent-c); }
+.rules {
+  position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to bottom, transparent 4.6%, var(--accent-c) 4.6% 5.4%, transparent 5.4% 86.4%, var(--accent-c) 86.4% 87.2%, transparent 87.2%);
+}
+.gilt .title, .gilt .author, .gilt .publisher {
   /* dorado a fuego */
   background: linear-gradient(180deg, #f6e3a1, #b8913e 55%, #e9cf82);
   -webkit-background-clip: text; background-clip: text;

@@ -1,4 +1,5 @@
-// Utilidades de los lomos realistas: encuadernación estable por libro y color de la tinta.
+// Utilidades de los lomos: encuadernación estable por libro, color de la tinta y el diseño del lomo
+// (generado en el servidor a partir de la portada, ver SpineDesigner). Lo usan las tres escenas.
 
 const KINDS = ['paperback', 'jacket', 'cloth', 'paperback', 'jacket', 'leather']
 
@@ -10,6 +11,11 @@ function hash(value) {
 
 export function bindingFor(book) {
   const h = hash(book.book_id ?? book.id)
+  // Con lomo sacado de la portada es una edición moderna: rústica o tapa dura con sobrecubierta
+  if (book.spine_design?.from === 'portada') {
+    const kind = (book.height_mm || 0) >= 235 || (book.pages || 0) >= 600 ? 'jacket' : 'paperback'
+    return { kind, bands: false, upper: h % 3 === 0 }
+  }
   const kind = KINDS[h % KINDS.length]
   return {
     kind,
@@ -45,4 +51,55 @@ export function spineInk(hex, kind) {
   const light = isLight(hex)
   if (kind === 'cloth' || kind === 'leather') return light ? '#3b2a12' : '#e9cf82'
   return light ? '#1f1b16' : '#f5efe2'
+}
+
+// Proporciones del lomo (fracciones del alto, de arriba abajo), iguales en las tres escenas
+export const ZONES = {
+  head: [0, 0.1], // franja de cabecera (si la portada la tiene)
+  title: [0.11, 0.6],
+  author: [0.61, 0.86],
+  foot: [0.875, 1], // franja de pie, con la editorial
+  rules: [0.05, 0.868], // filetes finos
+}
+
+// ¿Cabe el nombre de la editorial en vertical en el pie? Si no, va su inicial como sello (como un logo)
+export function publisherFits(label, spineHeightPx, fontPx) {
+  return label.length * fontPx * 0.62 <= spineHeightPx * (ZONES.foot[1] - ZONES.foot[0]) - 4
+}
+
+const LAYOUTS = ['liso', 'filetes', 'banda']
+
+// Texto para el pie del lomo: "Editorial Anagrama S.A." -> "Anagrama"
+export function publisherLabel(name) {
+  if (!name) return ''
+  const clean = String(name)
+    .replace(/penguin random house/i, 'Penguin')
+    .replace(/\b(S\.?\s?A\.?|S\.?\s?L\.?|Ltd\.?|Inc\.?|LLC|GmbH|Co\.)(?=\s|,|$)/gi, '')
+    .replace(/\b(editorial|ediciones|edicions|editores|editora|grupo|publishing|publishers|publications|books|press|libros|group)\b/gi, '')
+    .replace(/[,.]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const words = (clean || String(name)).split(' ')
+  const short = words.slice(0, words[0].length > 9 ? 1 : 2).join(' ')
+  return short.length > 16 ? short.slice(0, 15) + '…' : short
+}
+
+// Diseño listo para dibujar: { bg, ink, accent, accentInk, head, headInk, foot, footInk, layout, publisher, fromCover }
+export function spineDesign(book) {
+  const d = book.spine_design || {}
+  const base = d.bg || book.spine_color || '#7a6a58'
+  const dim = book.status === 'abandonado' ? (c) => c && mixHex(c, '#8a8780', 0.6) : (c) => c
+  const bg = dim(base)
+  const kind = bindingFor(book).kind
+  const ink = dim(d.ink) || spineInk(bg, kind)
+  const accent = dim(d.accent || (isLight(base) ? mixHex(base, '#000000', 0.45) : '#c9a227'))
+  const head = dim(d.head) || null
+  const foot = dim(d.foot) || null
+  const on = (c) => (c ? (isLight(c) ? '#1d1a17' : '#f4efe4') : null)
+  return {
+    bg, ink, accent, head, foot,
+    accentInk: on(accent), headInk: on(head), footInk: on(foot),
+    layout: d.layout || LAYOUTS[hash(book.title) % LAYOUTS.length],
+    publisher: publisherLabel(book.publisher),
+    publisherMark: publisherLabel(book.publisher).charAt(0).toUpperCase(),
+    fromCover: d.from === 'portada',
+  }
 }

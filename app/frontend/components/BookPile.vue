@@ -1,6 +1,6 @@
 <script setup>
 import { VueDraggable } from 'vue-draggable-plus'
-import { spineInk } from './real/spine.js'
+import { spineDesign } from './real/spine.js'
 
 // `pile` es un objeto { books: [] } para que el arrastre pueda modificar la lista
 const props = defineProps({
@@ -24,7 +24,7 @@ function onEnd(evt) {
     >
       <button
         v-for="book in pile.books" :key="book.id" :data-id="book.id" type="button" class="lying"
-        :style="{ '--spine-color': book.spine_color, '--ink': realistic ? spineInk(book.spine_color) : undefined, width: `${Math.min(170, book.height_mm * 0.55)}px`, height: `${Math.max(9, book.thickness_mm * 0.55)}px` }"
+        :style="{ '--spine-color': spineDesign(book).bg, '--ink': spineDesign(book).ink, width: `${Math.min(170, book.height_mm * 0.55)}px`, height: `${Math.max(9, book.thickness_mm * 0.55)}px` }"
         :title="book.title" @click="emit('select', book)"
       >{{ book.title }}</button>
     </VueDraggable>
@@ -42,7 +42,7 @@ function onEnd(evt) {
 .pile-wrap.empty .pile { pointer-events: auto; }
 .lying {
   flex: none; border: 0; padding: 0 8px; margin-top: 1px; cursor: pointer;
-  border-radius: 2px; color: #f6f1e7; font-family: var(--spine-font); font-size: 9px; font-weight: 600;
+  border-radius: 2px; color: var(--ink, #f6f1e7); font-family: var(--spine-font); font-size: 9px; font-weight: 600;
   text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(0,0,0,.25)), var(--spine-color);
   box-shadow: 0 1px 2px rgba(0,0,0,.3);
