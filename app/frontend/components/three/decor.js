@@ -178,3 +178,30 @@ function mulberry(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+// Mesita redonda auxiliar (junto al sillón): tablero y pie de madera del estilo, o patas de hierro en industrial
+export function makeSideTable(woodMaterial, { metal = null, height = 0.56 } = {}) {
+  const g = new THREE.Group()
+  const top = mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.028, 48), woodMaterial)
+  top.position.y = height - 0.014
+  g.add(top)
+  if (metal) {
+    const iron = new THREE.MeshStandardMaterial({ color: lin(metal), roughness: 0.45, metalness: 0.85 })
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2
+      const leg = mesh(new THREE.CylinderGeometry(0.009, 0.009, height - 0.028, 10), iron)
+      leg.position.set(Math.cos(a) * 0.17, (height - 0.028) / 2, Math.sin(a) * 0.17)
+      leg.rotation.set(Math.sin(a) * 0.08, 0, -Math.cos(a) * 0.08)
+      g.add(leg)
+    }
+    const ring = mesh(new THREE.TorusGeometry(0.17, 0.006, 8, 40), iron)
+    ring.rotation.x = Math.PI / 2
+    ring.position.y = height * 0.35
+    g.add(ring)
+  } else {
+    const pts = [[0, 0], [0.16, 0], [0.16, 0.02], [0.05, 0.05], [0.032, 0.12], [0.028, height - 0.1], [0.05, height - 0.03], [0, height - 0.03]]
+    const stem = mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 40), woodMaterial)
+    g.add(stem)
+  }
+  return { object: g, top: height }
+}

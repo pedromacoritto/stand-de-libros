@@ -1,6 +1,6 @@
 class Room < ApplicationRecord
   STYLES = %w[moderno rustico clasico nordico industrial biblioteca].freeze
-  DECOR = %w[ventana planta lampara cuadro alfombra].freeze
+  DECOR = %w[ventana planta lampara cuadro alfombra sillon mesita jarron].freeze
   MAX_PER_USER = 10
 
   belongs_to :user

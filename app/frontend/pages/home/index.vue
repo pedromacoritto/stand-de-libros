@@ -93,7 +93,7 @@ function move({ id, shelfId, position }) {
       v-on="is3d ? { select: (b) => (selectedId = b.id), move, add: (s) => (addingTo = s), unsupported: () => (noWebgl = true) } : {}"
     >
       <template #overlay>
-        <WallBar :rooms="rooms" :room="room" :decor="decor" @decor="setDecor" />
+        <WallBar :rooms="rooms" :room="room" :decor="decor" :is3d="is3d" @decor="setDecor" />
         <div class="pickers">
           <div class="version-picker" role="radiogroup" aria-label="Versión visual">
             <button
