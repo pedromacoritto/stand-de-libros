@@ -171,7 +171,7 @@ export function buildBuiltIn(cases, { woodMat, backMat, mats, woodBox, inner, bo
 
   // Bajo: zócalo, encimera y costados
   const kick = 0.1
-  box(total, kick, B.cabinet - 0.03, left, 0, 0, { mat: darkWood })
+  box(total, kick, B.cabinet - 0.06, left, 0, 0, { mat: darkWood }) // zócalo retranqueado 6 cm: queda en sombra
   box(total + 0.03, 0.035, B.cabinet + 0.02, left - 0.015, B.base - 0.035, 0)
   box(total, B.base - kick - 0.035, 0.012, left, kick, 0.004, { vertical: true, mat: backMat })
 
@@ -274,7 +274,7 @@ export function buildBuiltIn(cases, { woodMat, backMat, mats, woodBox, inner, bo
 }
 
 // Un mueble así son cientos de piezas: se juntan en una malla por material (unas 8 llamadas de dibujo en vez de cientos)
-function mergeByMaterial(g) {
+export function mergeByMaterial(g) {
   const byMat = new Map()
   for (const m of [...g.children]) {
     if (!m.isMesh || Array.isArray(m.material)) continue

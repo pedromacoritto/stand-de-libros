@@ -20,6 +20,7 @@ const stage = shallowRef(null)
 const loading = ref(true)
 const anchors = ref([])
 const hover = ref(null)
+const zoomed = ref(false)
 
 // Efectos de cámara (sombras de contacto, desenfoque, halo). Se recuerda la elección en este navegador;
 // si no hay elección, se activan en ordenadores y se apagan solos si el equipo va justo.
@@ -54,6 +55,7 @@ onMounted(async () => {
       onAnchors: (list) => { anchors.value = list },
       onHover: (book, at) => { hover.value = book && at ? { book, ...at } : book ? hover.value : null },
       onLost: () => emit('unsupported'),
+      onZoom: (z) => { zoomed.value = z },
     })
     if (import.meta.env.DEV) window.__stage3d = stage.value // para depurar desde la consola
     stage.value.setData(props.room, props.pile)
@@ -75,7 +77,7 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
 
 <template>
   <section class="room room-webgl" :class="{ full: fullHeight }" :data-style="styleName">
-    <canvas ref="canvas" class="gl" aria-label="Estantería en 3D: haz clic en un libro para ver sus opciones" />
+    <canvas ref="canvas" class="gl" aria-label="Estantería en 3D: haz clic en un libro para ver sus opciones; doble clic para acercarte a una balda" />
     <template v-if="!readonly">
       <button
         v-for="a in anchors" :key="a.shelf.id" type="button" class="add" title="Añadir un libro a esta balda"
@@ -85,6 +87,9 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
     <div v-if="hover" class="tip" :style="{ transform: `translate(${hover.x + 14}px, ${hover.y + 18}px)` }">
       <strong>{{ hover.book.title }}</strong><span v-if="hover.book.authors?.length"> · {{ hover.book.authors[0] }}</span>
     </div>
+    <button
+      v-if="zoomed" type="button" class="overview" title="Volver a ver toda la pared (Esc)" @click="stage?.resetZoom()"
+    >← Vista general</button>
     <button
       v-if="!loading" type="button" class="fx" :aria-pressed="effects" @click="toggleEffects"
       :title="effects ? 'Desactiva el desenfoque, el halo y las sombras de contacto si el equipo va lento' : 'Activa el desenfoque, el halo y las sombras de contacto'"
@@ -110,6 +115,14 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
   background: rgba(255,255,255,.8); font: inherit; font-size: .75rem; color: #1f1d1a;
 }
 .fx:hover { background: #fff; }
+.overview {
+  position: absolute; left: 50%; bottom: 1rem; z-index: 3; transform: translateX(-50%);
+  border: 0; border-radius: 999px; padding: .45rem 1rem; cursor: pointer;
+  background: rgba(20,18,15,.78); color: #fff; font: inherit; font-size: .85rem;
+  box-shadow: 0 2px 10px rgba(0,0,0,.25);
+}
+.overview:hover, .overview:focus-visible { background: rgba(20,18,15,.92); }
+@media (max-width: 640px) { .overview { left: 1rem; transform: none; } }
 .add {
   position: absolute; left: 0; top: 0; z-index: 2;
   width: 30px; height: 30px; border-radius: 50%;
