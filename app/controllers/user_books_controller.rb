@@ -76,7 +76,7 @@ class UserBooksController < InertiaController
       return unless data && data[:title].present?
 
       (data[:isbn13].present? && Book.find_by(isbn13: data[:isbn13])) ||
-        Book.create!(data.slice(:source, :external_id, :title, :authors, :pages, :isbn13, :cover_url, :height_mm, :thickness_mm))
+        Book.create!(data.slice(:source, :external_id, :title, :authors, :pages, :isbn13, :publisher, :cover_url, :height_mm, :thickness_mm))
     rescue ActiveRecord::RecordNotUnique
       Book.find_by(source: source, external_id: external_id)
     end

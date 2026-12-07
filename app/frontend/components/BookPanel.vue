@@ -65,7 +65,7 @@ function remove() {
       <div v-else class="cover-fallback" :style="{ background: book.spine_color }" />
       <div>
         <h2>{{ book.title }}</h2>
-        <p class="muted">{{ author }}</p>
+        <p class="muted">{{ author }}<template v-if="book.publisher"> · {{ book.publisher }}</template></p>
         <button type="button" class="fav" :class="{ on: book.favorite }" :aria-pressed="book.favorite" @click="toggleFavorite">
           {{ book.favorite ? '★ Favorito' : '☆ Marcar favorito' }}
         </button>

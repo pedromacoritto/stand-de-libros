@@ -44,7 +44,7 @@ class BookSearch
 
     def open_library_search(query, isbn: isbn?(query))
       uri = URI(OPEN_LIBRARY_URL)
-      params = { fields: "key,title,author_name,number_of_pages_median,isbn,cover_i", limit: 12 }
+      params = { fields: "key,title,author_name,number_of_pages_median,isbn,cover_i,publisher", limit: 12 }
       params[isbn ? :isbn : :q] = isbn ? normalize_isbn(query) : query
       uri.query = URI.encode_www_form(params)
       Array(get_json(uri)&.dig("docs")).filter_map { |doc| from_open_library(doc) }
@@ -61,6 +61,7 @@ class BookSearch
       {
         source: "google", external_id: item["id"], title: info["title"].to_s,
         authors: Array(info["authors"]), pages: info["pageCount"], isbn13: isbn13,
+        publisher: info["publisher"].presence,
         cover_url: cover&.sub(/\Ahttp:/, "https:"),
         height_mm: cm_to_mm(info.dig("dimensions", "height")),
         thickness_mm: cm_to_mm(info.dig("dimensions", "thickness"))
@@ -77,6 +78,7 @@ class BookSearch
         authors: Array(doc["author_name"]), pages: doc["number_of_pages_median"],
         isbn13: (isbn if isbn.length == 13),
         cover_url: (doc["cover_i"] && "https://covers.openlibrary.org/b/id/#{doc["cover_i"]}-M.jpg"),
+        publisher: Array(doc["publisher"]).first,
         height_mm: nil, thickness_mm: nil
       }
     end

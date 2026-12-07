@@ -117,6 +117,7 @@ class UserBooksControllerTest < ActionDispatch::IntegrationTest
     assert user_book.reload.spine_photo.attached?
 
     delete spine_photo_user_book_path(user_book)
+    stub_request(:get, /googleapis.com/).to_return(status: 404) # el lomo generado intenta completar la editorial
     perform_enqueued_jobs
     assert_not user_book.reload.spine_photo.attached?
   end

@@ -1,7 +1,7 @@
 // Libros 3D: geometría con tapas, bloque de páginas y lomo, y un atlas de lomos dibujados en canvas.
 // Todos los libros comparten 3 materiales por página del atlas: así la escena aguanta cientos de libros.
 import * as THREE from 'three'
-import { bindingFor, spineInk, mixHex, isLight } from '../real/spine.js'
+import { bindingFor, spineDesign, isLight, ZONES, publisherFits } from '../real/spine.js'
 
 const ATLAS = 2048
 const ROW = 512 // alto en px de un lomo dentro del atlas
@@ -78,8 +78,7 @@ const SERIF = 'Georgia, "Times New Roman", serif'
 const SANS = '"Helvetica Neue", Arial, sans-serif'
 
 export function bookColor(book) {
-  const base = book.spine_color || '#7a6a58'
-  return book.status === 'abandonado' ? mixHex(base, '#8a8780', 0.6) : base
+  return spineDesign(book).bg
 }
 
 function fitText(ctx, text, max, size, family, weight = '600') {
@@ -99,9 +98,10 @@ function drawSpine(page, r, book, onAsync) {
   const ctx = page.cx
   const nctx = page.nx
   const binding = bindingFor(book)
-  const color = bookColor(book)
-  const ink = spineInk(color, binding.kind)
-  const gilt = ['cloth', 'leather'].includes(binding.kind) && !isLight(color)
+  const design = spineDesign(book)
+  const color = design.bg
+  const ink = design.ink
+  const gilt = !design.fromCover && ['cloth', 'leather'].includes(binding.kind) && !isLight(color)
   const round = binding.kind !== 'paperback'
 
   ctx.save()
@@ -160,7 +160,7 @@ function drawSpine(page, r, book, onAsync) {
   } else {
     // Nervios (bandas en relieve) de las encuadernaciones en tela y piel
     if (binding.bands) {
-      const bandColor = gilt ? '#d9b45a' : mixHex(color, '#000000', 0.35)
+      const bandColor = gilt ? '#d9b45a' : design.accent
       for (const at of [0.08, 0.14, 0.86, 0.92]) {
         const y = r.y + H * at
         ctx.fillStyle = bandColor
@@ -172,12 +172,25 @@ function drawSpine(page, r, book, onAsync) {
       }
     }
 
+    // Composición sacada de la portada: franjas de cabecera y pie, filetes o banda tras el autor
+    const zone = (z) => [r.y + H * z[0], H * (z[1] - z[0])]
+    const plain = !design.head && !design.foot
+    if (design.head) { const [y, h] = zone(ZONES.head); ctx.fillStyle = design.head; ctx.fillRect(ox, y, W, h) }
+    if (design.foot) { const [y, h] = zone(ZONES.foot); ctx.fillStyle = design.foot; ctx.fillRect(ox, y, W, h) }
+    const showAuthor = ((book.authors || [])[0] || '') && W >= 20
+    if (plain && design.layout === 'banda' && showAuthor) { ctx.fillStyle = design.accent; ctx.fillRect(ox, r.y + H * 0.6, W, H * 0.265) }
+    if (plain && design.layout === 'filetes') {
+      ctx.fillStyle = design.accent
+      for (const at of ZONES.rules) ctx.fillRect(ox, r.y + H * at - 2, W, 4)
+    }
+
     const family = binding.kind === 'paperback' ? SANS : SERIF
     const inkColor = gilt ? '#e2c46e' : ink
     ctx.fillStyle = inkColor
     ctx.textBaseline = 'middle'
     const title = binding.upper ? book.title.toUpperCase() : book.title
     const author = ((book.authors || [])[0] || '').split(' ').slice(-1)[0]
+    const authorInk = plain && design.layout === 'banda' ? design.accentInk : inkColor
 
     if (W >= 150) {
       // Lomo muy ancho: título en horizontal, en varias líneas
@@ -191,38 +204,57 @@ function drawSpine(page, r, book, onAsync) {
         if (ctx.measureText(next).width > W * 0.84 && line) { lines.push(line); line = word } else line = next
       }
       if (line) lines.push(line)
-      lines.slice(0, 5).forEach((l, i) => ctx.fillText(l, ox + W / 2, r.y + H * 0.28 + i * Math.min(42, W / 4.4)))
+      lines.slice(0, 5).forEach((l, i) => ctx.fillText(l, ox + W / 2, r.y + H * 0.22 + i * Math.min(42, W / 4.4)))
       if (author) {
+        ctx.fillStyle = authorInk
         ctx.font = `400 ${Math.min(30, W / 6)}px ${family}`
-        ctx.fillText(author, ox + W / 2, r.y + H * 0.78)
+        ctx.fillText(author, ox + W / 2, r.y + H * 0.74)
       }
     } else {
-      // Texto vertical, de arriba abajo (como en la mayoría de ediciones actuales)
+      // Texto vertical, de arriba abajo (como en la mayoría de ediciones actuales), en sus zonas
       ctx.save()
       ctx.translate(ox + W / 2, r.y)
       ctx.rotate(Math.PI / 2)
-      ctx.textAlign = 'left'
+      ctx.textAlign = 'center'
       const size = Math.max(14, Math.min(W * 0.5, 44))
-      const titleSpace = H * (author && W >= 20 ? 0.66 : 0.84) - (book.status === 'leido' ? 30 : 0)
-      const t = fitText(ctx, title, titleSpace, size, family)
-      // Si lleva la pegatina de leído arriba, el título empieza debajo
-      ctx.fillText(t, H * (book.status === 'leido' ? 0.04 + (Math.min(W * 0.3, 14) * 2 + 10) / H : 0.06), 0)
-      if (author && W >= 20) {
-        const a = fitText(ctx, author, H * 0.2, size * 0.72, family, '400')
-        ctx.textAlign = 'right'
-        ctx.fillText(a, H * 0.95, 0)
+      const [t0, t1] = [ZONES.title[0], showAuthor ? ZONES.title[1] : ZONES.author[1]]
+      const t = fitText(ctx, title, H * (t1 - t0) - 6, size, family)
+      ctx.fillText(t, H * (t0 + t1) / 2, 0)
+      if (showAuthor) {
+        const [a0, a1] = ZONES.author
+        ctx.fillStyle = authorInk
+        ctx.fillText(fitText(ctx, author, H * (a1 - a0) - 8, size * 0.72, family, '400'), H * (a0 + a1) / 2, 0)
       }
       ctx.restore()
     }
 
-    // Logo de la editorial al pie en las de bolsillo
-    if (binding.kind === 'paperback' && W >= 22) {
-      ctx.fillStyle = inkColor
-      ctx.globalAlpha = 0.85
-      ctx.beginPath()
-      ctx.arc(ox + W / 2, r.y + H * 0.955, Math.min(W * 0.22, 10), 0, Math.PI * 2)
-      ctx.fill()
-      ctx.globalAlpha = 1
+    // Editorial al pie (en su franja si la portada la tiene)
+    if (design.publisher && W >= 18) {
+      ctx.save()
+      ctx.fillStyle = design.foot ? design.footInk : inkColor
+      ctx.globalAlpha = design.foot ? 1 : 0.85
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      const [f0, f1] = [ZONES.foot[0] + 0.01, ZONES.foot[1] - 0.015]
+      const cy = r.y + H * (f0 + f1) / 2
+      const size = Math.max(12, Math.min(W * 0.34, 22))
+      if (W >= 110) {
+        ctx.fillText(fitText(ctx, design.publisher, W * 0.85, Math.min(26, W / 7), SANS, '500'), ox + W / 2, cy)
+      } else if (publisherFits(design.publisher, H, size)) {
+        ctx.translate(ox + W / 2, r.y)
+        ctx.rotate(Math.PI / 2)
+        ctx.font = `500 ${size}px ${SANS}`
+        ctx.fillText(design.publisher, H * (f0 + f1) / 2, 0)
+      } else {
+        // Sello: la inicial de la editorial en un círculo
+        const rad = Math.min(W * 0.3, H * (f1 - f0) * 0.4)
+        ctx.strokeStyle = ctx.fillStyle
+        ctx.lineWidth = Math.max(1.5, rad * 0.12)
+        ctx.beginPath(); ctx.arc(ox + W / 2, cy, rad, 0, Math.PI * 2); ctx.stroke()
+        ctx.font = `700 ${Math.round(rad * 1.15)}px ${SANS}`
+        ctx.fillText(design.publisherMark, ox + W / 2, cy + rad * 0.05)
+      }
+      ctx.restore()
     }
   }
 

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_06_232106) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -64,6 +64,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_232106) do
     t.string "external_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "publisher"
+    t.jsonb "spine_design"
     t.index ["isbn13"], name: "index_books_on_isbn13", unique: true, where: "(isbn13 IS NOT NULL)"
     t.index ["source", "external_id"], name: "index_books_on_source_and_external_id", unique: true
   end
