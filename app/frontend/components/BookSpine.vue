@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { spineDesign, publisherFits } from './real/spine.js'
+import { vPeek } from './peek/peek.js'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -35,8 +36,8 @@ const author = computed(() => fullAuthor.value.split(' ').slice(-1)[0]) // en lo
 
 <template>
   <button
-    type="button" class="spine" :class="[`layout-${design.layout}`, { favorite: book.favorite, photo: !!book.spine_photo_url, 'has-head': !!design.head, 'has-foot': !!design.foot, 'has-author': !!author }]" :data-status="book.status" :style="style"
-    :title="`${book.title}${fullAuthor ? ' · ' + fullAuthor : ''}`" @click="$emit('select', book)"
+    v-peek="book" type="button" class="spine" :class="[`layout-${design.layout}`, { favorite: book.favorite, photo: !!book.spine_photo_url, 'has-head': !!design.head, 'has-foot': !!design.foot, 'has-author': !!author }]" :data-status="book.status" :style="style"
+    :aria-label="`${book.title}${fullAuthor ? ' · ' + fullAuthor : ''}`" @click="$emit('select', book)"
   >
     <template v-if="!book.spine_photo_url">
       <span v-if="design.head" class="spine-head" aria-hidden="true" />
@@ -64,6 +65,7 @@ const author = computed(() => fullAuthor.value.split(' ').slice(-1)[0]) // en lo
   transform-origin: bottom center;
   transition: transform .18s ease, box-shadow .18s ease;
   font-family: var(--spine-font);
+  -webkit-touch-callout: none; user-select: none;
 }
 .spine:hover, .spine:focus-visible {
   transform: translateY(-8px) rotate(-1.5deg);

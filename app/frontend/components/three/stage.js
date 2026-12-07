@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { PostFX } from './postfx.js'
-import { SpineAtlas, buildBook, bookDims, sharedBookMaterials } from './books.js'
+import { SpineAtlas, buildBook, bookDims, sharedBookMaterials, drawCover } from './books.js'
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
 import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments, mergeByMaterial } from './library.js'
 import { woodBox, meterUV, moulding, PROFILES, shadowTextures, shadowMaterial, shadowPlane } from './joinery.js'
@@ -48,13 +48,27 @@ const PILE_KEY = 0
 const MIN_DIST = 0.55 // lo más cerca que se acerca la cámara (desde el centro del mueble)
 
 const damp = (current, target, k) => current + (target - current) * k
+const smooth = (a, b, t) => { const x = Math.min(1, Math.max(0, (t - a) / (b - a))); return x * x * (3 - 2 * x) }
+
+// Sacar un libro para ver la tapa (ratón quieto encima o pulsación larga): tiempos y giro
+const PEEK = { hover: 380, browse: 120, hold: 450, in: 560, out: 320, angle: 1.15, tilt: 0.1 }
+const _q0 = new THREE.Quaternion()
+const _q1 = new THREE.Quaternion()
+const _qa = new THREE.Quaternion()
+const _c0 = new THREE.Vector3()
+const _c1 = new THREE.Vector3()
+const _v = new THREE.Vector3()
+const _m = new THREE.Matrix4()
+const _dir = new THREE.Vector3()
+const Y_AXIS = new THREE.Vector3(0, 1, 0)
+const X_AXIS = new THREE.Vector3(1, 0, 0)
 
 export class Stage {
-  constructor(canvas, { readonly = false, quality = 'high', effects = quality === 'high', onSelect, onMove, onHover, onAnchors, onLost, onSlow, onZoom } = {}) {
+  constructor(canvas, { readonly = false, quality = 'high', effects = quality === 'high', onSelect, onMove, onHover, onPeek, onAnchors, onLost, onSlow, onZoom } = {}) {
     this.canvas = canvas
     this.readonly = readonly
     this.quality = quality
-    this.cb = { onSelect, onMove, onHover, onAnchors, onLost, onSlow, onZoom }
+    this.cb = { onSelect, onMove, onHover, onPeek, onAnchors, onLost, onSlow, onZoom }
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : 1.25))
@@ -88,6 +102,9 @@ export class Stage {
     this.selectedId = null
     this.hoverId = null
     this.drag = null
+    this.peekRec = null // libro sacado de la balda enseñando la tapa
+    this.peekTimer = 0
+    this.coverTex = new Map() // book_id -> textura de la portada (las últimas vistas)
 
     this.view = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 }
     this.raycaster = new THREE.Raycaster()
@@ -638,12 +655,14 @@ export class Stage {
     mesh.userData.bookId = book.id
     mesh.rotation.order = 'YXZ'
     this.bookGroup.add(mesh)
-    const rec = { book, signature, mesh, dims, pos: null, rot: { x: 0, y: 0, z: 0 }, target: null, pull: 0 }
+    const rec = { book, signature, mesh, dims, pos: null, rot: { x: 0, y: 0, z: 0 }, target: null, pull: 0, peekT: 0 }
     this.records.set(book.id, rec)
     return rec
   }
 
   removeRecord(rec) {
+    if (rec === this.peekRec) this.setPeek(null, { instant: true })
+    if (rec.coverMesh) { rec.coverMesh.geometry.dispose(); rec.coverMesh.material.dispose() }
     this.bookGroup.remove(rec.mesh)
     rec.mesh.geometry.dispose()
     this.records.delete(rec.book.id)
@@ -728,6 +747,165 @@ export class Stage {
     m.position.set(rec.pos.x, rec.pos.y, rec.pos.z + rec.pull)
     m.rotation.set(rec.rot.x, rec.rot.y + rec.pull * -1.2, rec.rot.z)
     m.scale.x = rec.target?.scaleX ?? 1
+    if (rec.peekT > 0) this.applyPeek(rec)
+  }
+
+  // ------------------------------------------------------------------ ver la tapa
+  // El libro sale de la balda hacia la cámara (por la misma línea de visión, así sigue "en su sitio" en
+  // pantalla), crece hasta que la tapa se lee bien y gira para enseñarla. La ficha la pinta Room3D.
+  schedulePeek(rec, delay) {
+    clearTimeout(this.peekTimer)
+    this.peekTimer = setTimeout(() => {
+      if (!this.disposed && !this.drag && !this.press && !this.pinch && this.hoverId === rec.book.id) this.setPeek(rec)
+    }, delay)
+  }
+
+  setPeek(rec, { touch = false, instant = false } = {}) {
+    clearTimeout(this.peekTimer)
+    const old = this.peekRec
+    if (old && old !== rec) {
+      this.peekEnded = performance.now()
+      if (instant) { old.peekT = 0; this.applyRecord(old); this.endPeekVisuals(old) }
+    }
+    this.peekRec = rec
+    this.peekTouch = touch
+    if (rec) {
+      this.ensureCover(rec)
+      rec.mesh.castShadow = false
+    }
+    this.emitPeek(true)
+    this.invalidate(true)
+  }
+
+  endPeekVisuals(rec) {
+    if (rec.coverMesh) rec.coverMesh.visible = false
+    rec.mesh.castShadow = true
+    this.renderer.shadowMap.needsUpdate = true
+  }
+
+  // Plano con la portada sobre la tapa delantera (a la derecha del lomo). Mientras llega la imagen
+  // real (servida por /books/:id/cover para poder usarla en WebGL) se ve una dibujada con el diseño del lomo.
+  ensureCover(rec) {
+    const { w, h, d } = rec.dims
+    if (!rec.coverMesh) {
+      const geo = new THREE.PlaneGeometry(d - 0.002, h - 0.002)
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.5, envMapIntensity: this.atlas.envIntensity })
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.rotation.y = Math.PI / 2
+      mesh.position.set(w + 0.0004, h / 2, -d / 2)
+      rec.mesh.add(mesh)
+      rec.coverMesh = mesh
+    }
+    rec.coverMesh.visible = true
+    const mat = rec.coverMesh.material
+    const book = rec.book
+    const key = book.book_id ?? book.id
+    let entry = this.coverTex.get(key)
+    if (!entry) {
+      const tex = new THREE.CanvasTexture(drawCover(book))
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.anisotropy = 8
+      entry = { tex, real: false }
+      this.coverTex.set(key, entry)
+      if (book.cover_url && book.book_id) {
+        this.loader.load(`/books/${book.book_id}/cover`, (img) => {
+          if (this.disposed) return img.dispose()
+          img.colorSpace = THREE.SRGBColorSpace
+          img.anisotropy = 8
+          entry.tex.dispose()
+          entry.tex = img
+          entry.real = true
+          for (const r of this.records.values()) if (r.coverMesh && (r.book.book_id ?? r.book.id) === key) { r.coverMesh.material.map = img; r.coverMesh.material.needsUpdate = true }
+          this.invalidate()
+        }, undefined, () => {})
+      }
+      // Solo se guardan las últimas portadas vistas
+      if (this.coverTex.size > 30) {
+        const [oldKey, oldEntry] = this.coverTex.entries().next().value
+        if (![...this.records.values()].some((r) => r.coverMesh?.visible && (r.book.book_id ?? r.book.id) === oldKey)) {
+          oldEntry.tex.dispose()
+          this.coverTex.delete(oldKey)
+        }
+      }
+    } else {
+      // Recién usada: al final de la cola
+      this.coverTex.delete(key)
+      this.coverTex.set(key, entry)
+    }
+    if (mat.map !== entry.tex) { mat.map = entry.tex; mat.needsUpdate = true }
+  }
+
+  applyPeek(rec) {
+    const m = rec.mesh
+    const p = rec.peekT
+    const tPos = smooth(0, 0.8, p)
+    const tRot = smooth(0.18, 1, p)
+    const { w, h, d } = rec.dims
+    const sx = m.scale.x
+    // Postura en la balda
+    _q0.setFromEuler(m.rotation)
+    _c0.set((w * sx) / 2, h / 2, -d / 2).applyQuaternion(_q0).add(m.position)
+    rec.peekBase = this.screenBox(_m.compose(m.position, _q0, m.scale), w, h, d, true)
+    // Postura fuera: en la línea de visión, a la distancia en que la tapa mide ~40% de la pantalla
+    const cam = this.camera.position
+    _dir.subVectors(_c0, cam)
+    const dist0 = _dir.length()
+    _dir.divideScalar(dist0)
+    const ch = Math.max(1, this.canvas.clientHeight)
+    const narrow = this.canvas.clientWidth < 600
+    const px = Math.max(narrow ? 160 : 190, Math.min(ch * (narrow ? 0.3 : 0.42), narrow ? 230 : 300))
+    const focal = ch / (2 * this.tanHalf())
+    const dist = Math.max(0.18, Math.min((h * focal) / px, dist0 - (d / 2 + 0.05)))
+    _c1.copy(cam).addScaledVector(_dir, dist)
+    // Que quepa entero en pantalla (cerca de los bordes se mete un poco hacia dentro)
+    _v.copy(_c1).project(this.camera)
+    const halfW = (px * 0.75) / Math.max(1, this.canvas.clientWidth)
+    const halfH = (px * 0.6) / ch
+    _v.x = Math.min(1 - halfW - 0.02, Math.max(-1 + halfW + 0.02, _v.x))
+    _v.y = Math.min(1 - halfH - 0.03, Math.max(-1 + halfH + 0.03, _v.y))
+    _c1.copy(_v.unproject(this.camera))
+    // Mirando a la cámara, girado para enseñar la tapa y un poco inclinado hacia atrás
+    const yaw = Math.atan2(cam.x - _c1.x, cam.z - _c1.z)
+    _q1.setFromAxisAngle(Y_AXIS, yaw)
+    _q1.multiply(_qa.setFromAxisAngle(X_AXIS, -PEEK.tilt))
+    _q1.multiply(_qa.setFromAxisAngle(Y_AXIS, -PEEK.angle))
+    m.quaternion.copy(_q0).slerp(_q1, tRot)
+    m.scale.x = sx + (1 - sx) * tPos
+    // Centro: de la balda a su sitio fuera, levantándolo un pelín al sacarlo
+    _c0.lerp(_c1, tPos)
+    _c0.y += Math.sin(Math.PI * tPos) * 0.015
+    _v.set((w * m.scale.x) / 2, h / 2, -d / 2).applyQuaternion(m.quaternion)
+    m.position.copy(_c0).sub(_v)
+    rec.peekFocus = cam.distanceTo(_c0)
+  }
+
+  // Rectángulo en pantalla de la caja del libro (en px del lienzo, o en coordenadas -1..1 si ndc)
+  screenBox(matrix, w, h, d, ndc = false) {
+    const r = this.canvas.getBoundingClientRect()
+    const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity }
+    for (const x of [0, w]) for (const y of [0, h]) for (const z of [0, -d]) {
+      _v.set(x, y, z).applyMatrix4(matrix).project(this.camera)
+      const sx = ndc ? _v.x : (_v.x + 1) / 2 * r.width
+      const sy = ndc ? _v.y : (1 - _v.y) / 2 * r.height
+      box.left = Math.min(box.left, sx); box.right = Math.max(box.right, sx)
+      box.top = Math.min(box.top, sy); box.bottom = Math.max(box.bottom, sy)
+    }
+    return box
+  }
+
+  // Avisa a Room3D de dónde está el libro fuera para colocar la ficha al lado
+  emitPeek(force = false) {
+    const rec = this.peekRec
+    if (!rec || rec.peekT < 0.55) {
+      if (this.peekShown || force) { this.peekShown = false; this.cb.onPeek?.(null) }
+      return
+    }
+    rec.mesh.updateMatrixWorld()
+    const box = this.screenBox(rec.mesh.matrixWorld, rec.dims.w, rec.dims.h, rec.dims.d)
+    const last = this.peekShown
+    if (last && last.book === rec.book && Math.abs(last.left - box.left) + Math.abs(last.top - box.top) + Math.abs(last.right - box.right) < 1) return
+    this.peekShown = { book: rec.book, ...box }
+    this.cb.onPeek?.(rec.book, box, this.peekTouch)
   }
 
   setSelected(id) {
@@ -1091,7 +1269,8 @@ export class Stage {
     this.camera.updateMatrixWorld()
     this.hideNearObjects()
     // Enfoque en el frente del mueble
-    this.fx.setFocus(this.camera.position.distanceTo(new THREE.Vector3(x, y, DEPTH)))
+    this.focusDist = this.camera.position.distanceTo(new THREE.Vector3(x, y, DEPTH))
+    this.fx.setFocus(this.focusDist)
     this.emitAnchors()
   }
 
@@ -1141,12 +1320,14 @@ export class Stage {
     }
     Object.entries(this.handlers).forEach(([k, fn]) => c.addEventListener(k, fn, k === 'wheel' ? { passive: false } : undefined))
     this.onKey = (e) => {
+      if (e.key === 'Escape' && this.peekRec) return this.setPeek(null)
       if (e.key !== 'Escape' || e.defaultPrevented || !this.isZoomed()) return
       if (e.target.closest?.('input, textarea, select, [contenteditable], [role=dialog]')) return
       this.resetZoom()
     }
     window.addEventListener('keydown', this.onKey)
     this.motion = window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches
+    this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }
 
   setPointer(e) {
@@ -1157,7 +1338,15 @@ export class Stage {
 
   pick() {
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hit = this.raycaster.intersectObjects(this.bookGroup.children, false)[0]
+    const hits = this.raycaster.intersectObjects(this.bookGroup.children, false)
+    // El libro sacado sigue "estando" en su hueco de la balda; el libro grande no tapa a los vecinos
+    const pk = this.peekRec?.peekT > 0 ? this.peekRec : null
+    if (pk) {
+      const b = pk.peekBase
+      const { x, y } = this.pointer
+      if (b && x >= b.left - 0.004 && x <= b.right + 0.004 && y >= b.top - 0.004 && y <= b.bottom + 0.004) return pk
+    }
+    const hit = hits.find((h) => !pk || h.object !== pk.mesh)
     return hit ? this.records.get(hit.object.userData.bookId) : null
   }
 
@@ -1184,6 +1373,13 @@ export class Stage {
         this.hoverId = id
         this.canvas.style.cursor = id ? (this.readonly ? 'pointer' : 'grab') : this.isZoomed() ? 'move' : ''
         this.cb.onHover?.(rec ? rec.book : null)
+        // Ratón quieto un instante sobre un lomo: se saca el libro. Pasando de uno a otro, sale antes.
+        if (rec !== this.peekRec) {
+          const browsing = this.peekRec || performance.now() - (this.peekEnded || 0) < 600
+          if (this.peekRec) this.setPeek(null)
+          if (rec) this.schedulePeek(rec, browsing ? PEEK.browse : PEEK.hover)
+          else clearTimeout(this.peekTimer)
+        }
       }
       if (rec) this.cb.onHover?.(rec.book, { x: e.clientX - r.left, y: e.clientY - r.top })
       this.invalidate()
@@ -1194,6 +1390,7 @@ export class Stage {
     this.view.tYaw = 0
     this.view.tPitch = 0
     if (this.hoverId) { this.hoverId = null; this.cb.onHover?.(null) }
+    if (!this.peekTouch) this.setPeek(null)
     this.invalidate()
   }
 
@@ -1207,6 +1404,9 @@ export class Stage {
     if (e.button !== 0) return
     this.setPointer(e)
     const rec = this.pick()
+    // Clic, arrastre o toque: el libro sacado vuelve al instante para coger el de verdad
+    if (this.peekRec) this.setPeek(null, { instant: e.pointerType === 'mouse' || rec !== this.peekRec })
+    clearTimeout(this.peekTimer)
     this.downAt = { x: e.clientX, y: e.clientY }
     if (!rec) {
       // Fondo: estando cerca, arrastrar desplaza la vista
@@ -1220,7 +1420,16 @@ export class Stage {
     this.hoverId = null
     this.cb.onHover?.(null)
     // En táctil hay que mantener pulsado un momento para arrastrar (así el gesto de desplazar sigue funcionando)
-    if (e.pointerType !== 'mouse') this.press.touchHold = true
+    if (e.pointerType !== 'mouse') {
+      this.press.touchHold = true
+      // Pulsación larga sin moverse: se saca el libro y se ve la tapa (soltar no abre el panel)
+      const press = this.press
+      this.peekTimer = setTimeout(() => {
+        if (this.press !== press || this.drag || this.pinch) return
+        press.peeked = true
+        this.setPeek(rec, { touch: true })
+      }, PEEK.hold)
+    }
   }
 
   onPointerUp(e, cancelled = false) {
@@ -1237,6 +1446,8 @@ export class Stage {
     this.press = null
     if (cancelled) return
     if (pan?.moved) return
+    clearTimeout(this.peekTimer)
+    if (press?.peeked) return
     if (press) {
       this.setPointer(e)
       const rec = this.pick()
@@ -1261,6 +1472,7 @@ export class Stage {
   onWheel(e) {
     if (!this.overview) return
     e.preventDefault()
+    if (this.peekRec) this.setPeek(null, { instant: true })
     this.setPointer(e)
     const p = this.pointOnWall()
     if (!p) return
@@ -1282,6 +1494,8 @@ export class Stage {
   pinchStart() {
     // Si el primer dedo estaba arrastrando un libro, el libro vuelve a su sitio
     if (this.drag) this.dragEnd(true)
+    clearTimeout(this.peekTimer)
+    if (this.peekRec) this.setPeek(null, { instant: true })
     this.press = null
     this.pan = null
     this.lastTap = null
@@ -1310,6 +1524,8 @@ export class Stage {
     const rec = this.press.rec
     if (this.press.touchHold && performance.now() - this.press.time < 120) { this.press = null; return }
     this.press = null
+    clearTimeout(this.peekTimer)
+    if (this.peekRec) this.setPeek(null, { instant: true })
     const from = this.lists.find((l) => l.books.some((b) => b.id === rec.book.id))
     if (!from) return
     this.canvas.setPointerCapture?.(e.pointerId)
@@ -1403,7 +1619,18 @@ export class Stage {
     }
 
     let booksMoved = false
+    const now = performance.now()
+    const dt = Math.min(100, now - (this.lastTick || now))
+    this.lastTick = now
     for (const rec of this.records.values()) {
+      // Sacar o devolver el libro de la tapa (progreso lineal; la curva va en applyPeek)
+      const peekTarget = rec === this.peekRec && !this.drag ? 1 : 0
+      if (rec.peekT !== peekTarget) {
+        const step = this.reduceMotion ? 1 : dt / (peekTarget ? PEEK.in : PEEK.out)
+        rec.peekT = peekTarget ? Math.min(1, rec.peekT + step) : Math.max(0, rec.peekT - step)
+        moving = true
+        if (!peekTarget && rec.peekT === 0) this.endPeekVisuals(rec)
+      }
       if (!rec.target) continue
       if (!rec.pos) { rec.pos = { ...rec.target.pos }; rec.rot = { ...rec.target.rot } }
       const dragging = this.drag?.rec === rec
@@ -1422,6 +1649,11 @@ export class Stage {
       this.applyRecord(rec)
     }
     // Las sombras solo se recalculan si se movió algo (o al terminar el movimiento)
+    // Enfoque: el libro sacado se ve nítido y el mueble, detrás, algo desenfocado
+    const pk = this.peekRec || [...this.records.values()].find((r) => r.peekT > 0)
+    if (pk?.peekT > 0 && this.focusDist) this.fx.setFocus(this.focusDist + (pk.peekFocus - this.focusDist) * smooth(0, 0.8, pk.peekT))
+    else if (this.focusDist) this.fx.setFocus(this.focusDist)
+    this.emitPeek()
     if (booksMoved) this.renderer.shadowMap.needsUpdate = true
     if (!booksMoved && this.wasMoving) this.renderer.shadowMap.needsUpdate = true
     this.wasMoving = booksMoved
@@ -1430,7 +1662,7 @@ export class Stage {
     if (moving) {
       this.watchSpeed()
       this.invalidate()
-    } else this.lastFrame = 0
+    } else { this.lastFrame = 0; this.lastTick = 0 }
   }
 
   setEffects(full) {
@@ -1458,8 +1690,10 @@ export class Stage {
     this.resizeObserver.disconnect()
     Object.entries(this.handlers).forEach(([k, fn]) => this.canvas.removeEventListener(k, fn))
     window.removeEventListener('keydown', this.onKey)
+    clearTimeout(this.peekTimer)
     for (const rec of [...this.records.values()]) this.removeRecord(rec)
     this.atlas.dispose()
+    this.coverTex.forEach((e) => e.tex.dispose())
     ;[this.roomGroup, this.caseGroup, this.decorGroup].forEach((g) => disposeChildren(g))
     Object.values(this.textures).forEach((t) => t.dispose())
     Promise.all(Object.values(this.envCache)).then((envs) => envs.forEach((t) => t.dispose()))

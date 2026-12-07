@@ -5,6 +5,7 @@ import Bookcase from '../../components/Bookcase.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
 import Bookcase3D from '../../components/real/Bookcase3D.vue'
+import BookPeek from '../../components/peek/BookPeek.vue'
 import { webglAvailable } from '../../components/three/webgl.js'
 
 const Room3D = defineAsyncComponent(() => import('../../components/three/Room3D.vue'))
@@ -52,6 +53,7 @@ const selected = ref(null)
     </template>
 
   </component>
+  <BookPeek v-if="!is3d" readonly />
 </template>
 
 <style scoped>
