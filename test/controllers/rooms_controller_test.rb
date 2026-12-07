@@ -53,10 +53,10 @@ class RoomsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "saves decoration and new styles" do
-    patch room_path(@room), params: { style: "biblioteca", decor: %w[planta lampara] }
+    patch room_path(@room), params: { style: "biblioteca", decor: %w[planta lampara sillon mesita jarron] }
     @room.reload
     assert_equal "biblioteca", @room.style
-    assert_equal %w[planta lampara], @room.decor
+    assert_equal %w[planta lampara sillon mesita jarron], @room.decor
 
     patch room_path(@room), params: { decor: [ "" ] }
     assert_equal [], @room.reload.decor

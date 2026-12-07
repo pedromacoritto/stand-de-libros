@@ -6,6 +6,7 @@ const props = defineProps({
   rooms: { type: Array, required: true },
   room: { type: Object, required: true },
   decor: { type: Array, default: () => [] },
+  is3d: { type: Boolean, default: false },
 })
 const emit = defineEmits(['decor'])
 
@@ -15,7 +16,11 @@ const decorOptions = [
   { value: 'lampara', label: 'Lámpara de pie' },
   { value: 'planta', label: 'Planta' },
   { value: 'alfombra', label: 'Alfombra' },
+  { value: 'sillon', label: 'Sillón de lectura', only3d: true },
+  { value: 'mesita', label: 'Mesita con lámpara', only3d: true },
+  { value: 'jarron', label: 'Jarrón con flores', only3d: true },
 ]
+const visibleDecor = computed(() => decorOptions.filter((d) => props.is3d || !d.only3d))
 function toggleDecor(value) {
   const next = props.decor.includes(value) ? props.decor.filter((d) => d !== value) : [...props.decor, value]
   emit('decor', next)
@@ -74,7 +79,7 @@ function importGoodreads(event) {
 
       <fieldset class="decor-options">
         <legend>Decoración</legend>
-        <label v-for="d in decorOptions" :key="d.value" class="check">
+        <label v-for="d in visibleDecor" :key="d.value" class="check">
           <input type="checkbox" :checked="decor.includes(d.value)" @change="toggleDecor(d.value)" />
           {{ d.label }}
         </label>

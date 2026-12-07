@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { PostFX } from './postfx.js'
 import { SpineAtlas, buildBook, bookDims, sharedBookMaterials } from './books.js'
-import { makeWindow, makePainting, makeLamp, makePlant, makeRug } from './decor.js'
+import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable } from './decor.js'
+import { loadModel, heightOf, disposeModels } from './models.js'
 import { styleFor } from './styles.js'
 import apartmentUrl from '../../assets/3d/apartment.exr?url'
 import woodUrl from '../../assets/textures/real/wood-h.webp'
@@ -153,9 +154,9 @@ export class Stage {
     if (this.wall) {
       this.buildCases()
       this.layoutAll(true)
-      this.fitCamera()
     }
     this.buildDecor()
+    if (this.wall) this.fitCamera()
     this.placeLights()
     this.invalidate(true)
   }
@@ -529,39 +530,110 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ decoración
+  // Lado de la ventana (sunSide): ventana, planta y pila. Lado contrario, de dentro afuera:
+  // mesita con lámpara, sillón de lectura y lámpara de pie; encima, el cuadro.
+  // Los modelos hechos por artistas (models.js) se cargan aparte y aparecen cuando llegan.
   buildDecor() {
     if (!this.style || !this.extent) return
     disposeChildren(this.decorGroup)
-    const { left, right } = this.extent
+    const build = (this.decorBuild = (this.decorBuild || 0) + 1)
+    const { left, right, height } = this.extent
     const sunSide = this.style.sun === 'left' ? -1 : 1
-    const near = (s) => (s < 0 ? left - 0.35 : right + 0.35)
-    const far = (s) => (s < 0 ? left - 1.25 : right + 1.25)
+    const edge = (s) => (s < 0 ? left : right)
+    const out = (s, dist) => edge(s) + s * dist
     const d = this.decor
+    const s = this.style
+    const reading = -sunSide
+    let reach = 0.75
+
+    // Coloca un modelo cuando termine de descargarse (si la decoración no cambió mientras tanto)
+    const place = (name, setup, fallback) => {
+      const holder = new THREE.Group()
+      this.decorGroup.add(holder)
+      loadModel(name).then((obj) => {
+        if (build !== this.decorBuild || this.disposed) return
+        setup(obj, holder)
+        holder.add(obj)
+        this.invalidate(true)
+      }).catch((error) => {
+        console.warn(`No se pudo cargar el modelo ${name}`, error)
+        if (fallback && build === this.decorBuild) { holder.add(fallback()); this.invalidate(true) }
+      })
+      return holder
+    }
+
     if (d.includes('ventana')) {
       const { object } = makeWindow()
-      object.position.set(far(sunSide), 1.55, 0.001)
+      object.position.set(out(sunSide, 1.25), 1.55, 0.001)
       this.decorGroup.add(object)
     }
     if (d.includes('cuadro')) {
       const p = makePainting(this.loader)
-      p.position.set(far(-sunSide), 1.6, 0.001)
+      p.position.set(out(reading, 1.25), 1.6, 0.001)
       this.decorGroup.add(p)
+    }
+    if (d.includes('planta')) {
+      const h = place('planta', (o) => o.scale.setScalar(1.15), makePlant)
+      h.position.set(out(sunSide, 0.95), 0, 0.42)
+      h.rotation.y = sunSide * 0.6
+      reach = Math.max(reach, 1.3)
+    }
+
+    // Rincón de lectura
+    let x = 0.38
+    if (d.includes('mesita')) {
+      const industrial = this.styleName === 'industrial'
+      const { object: table, top } = makeSideTable(this.woodMat.clone(), { metal: industrial ? s.metal : null })
+      table.position.set(out(reading, x), 0, 0.3)
+      this.decorGroup.add(table)
+      const lamp = industrial ? null : ['moderno', 'nordico'].includes(this.styleName) ? 'lampara_globo' : 'lampara_tiffany'
+      if (lamp) {
+        const h = place(lamp, (o) => {
+          const bulb = new THREE.PointLight(0xffc98a, lamp === 'lampara_tiffany' ? 1.6 : 1.2, 3.5, 2)
+          bulb.position.y = heightOf(o) * (lamp === 'lampara_tiffany' ? 0.62 : 0.78)
+          o.add(bulb)
+        })
+        h.position.set(table.position.x - reading * 0.04, top, 0.24)
+      } else {
+        // Industrial: aplique de granero en la pared, sobre la mesita
+        const h = place('aplique_granero', (o) => {
+          o.scale.setScalar(1.4)
+          const bulb = new THREE.PointLight(0xffc27a, 1.4, 3.5, 2)
+          bulb.position.set(0, -0.2, 0.16)
+          o.add(bulb)
+        })
+        h.position.set(table.position.x, 1.25, 0)
+      }
+      const cup = place('taza', (o) => o.scale.setScalar(0.9))
+      cup.position.set(table.position.x + reading * 0.13, top, 0.42)
+      cup.rotation.y = 0.8
+      x += 0.55
+    }
+    if (d.includes('sillon')) {
+      const fabric = { clasico: 'sillon_damasco', biblioteca: 'sillon_damasco', nordico: 'sillon_pavo', industrial: 'sillon_pavo' }[this.styleName] || 'sillon_mango'
+      const h = place(fabric, () => {})
+      h.position.set(out(reading, x + 0.15), 0, DEPTH + 0.38)
+      h.rotation.y = -reading * 0.7
+      x += 0.85
     }
     if (d.includes('lampara')) {
       const l = makeLamp()
-      l.position.set(near(-sunSide) - sunSide * 0.1, 0, 0.22)
+      l.position.set(out(reading, x - 0.05), 0, 0.22)
       this.decorGroup.add(l)
+      x += 0.2
     }
-    if (d.includes('planta')) {
-      const p = makePlant()
-      p.position.set(sunSide < 0 ? left - 0.95 : right + 0.95, 0, 0.3)
-      this.decorGroup.add(p)
+    reach = Math.max(reach, x + 0.1)
+
+    if (d.includes('jarron')) {
+      const h = place('jarron', (o) => o.scale.setScalar(1.7))
+      h.position.set(edge(sunSide) - sunSide * 0.22, height - 0.04, DEPTH * 0.5)
     }
     if (d.includes('alfombra')) {
       const r = makeRug(this.loader, Math.max(2.2, right - left + 0.6), 1.5)
       r.position.set((left + right) / 2, 0, DEPTH + 0.95)
       this.decorGroup.add(r)
     }
+    this.decorReach = reach
     this.renderer.shadowMap.needsUpdate = true
   }
 
@@ -572,7 +644,7 @@ export class Stage {
     // Que quepan el mueble, la pila y los objetos más cercanos (lámpara, planta)
     // En vertical (móvil) manda el mueble: la decoración puede quedar cortada
     const portrait = this.camera.aspect < 1
-    const w = right - left + (portrait ? 0.12 : 1.5)
+    const w = right - left + (portrait ? 0.12 : 2 * (this.decorReach || 0.75))
     const h = height + (portrait ? 0.1 : 0.45)
     const vFov = (this.camera.fov * Math.PI) / 180
     const distH = h / 2 / Math.tan(vFov / 2)
@@ -856,6 +928,7 @@ export class Stage {
     this.shared.cover.dispose(); this.shared.pages.map?.dispose(); this.shared.pages.dispose()
     this.woodMat.dispose(); this.backMat.dispose(); this.metalMat.dispose()
     this.pmrem.dispose()
+    disposeModels()
     this.fx.dispose()
     this.renderer.dispose()
   }
@@ -886,7 +959,7 @@ function woodBox(w, h, d, vertical) {
 
 function disposeChildren(group, deep = true) {
   group.traverse((o) => {
-    if (o === group) return
+    if (o === group || o.userData.shared) return
     o.geometry?.dispose()
     if (deep && o.material) {
       ;[].concat(o.material).forEach((m) => {
