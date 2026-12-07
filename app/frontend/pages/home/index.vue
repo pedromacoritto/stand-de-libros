@@ -110,6 +110,7 @@ function move({ id, shelfId, position }) {
         </div>
         <p v-if="isEmpty && !pileState.books.length" class="hint">Pulsa el <strong>+</strong> de una balda para buscar un libro y colocarlo.</p>
         <p v-else-if="isEmpty" class="hint">Arrastra libros desde la pila del suelo a las baldas.</p>
+        <p v-else-if="is3d" class="hint subtle">Clic en un lomo: opciones · arrástralo para moverlo · doble clic o pellizco para acercarte.</p>
         <p v-else class="hint subtle">Haz clic en un lomo para ver sus opciones, o arrástralo para cambiarlo de sitio.</p>
         <p v-if="version === '3d' && noWebgl" class="notice">Tu navegador no puede mostrar la vista 3D; te enseñamos la 2.5D.</p>
         <BookPile v-if="!is3d" :pile="pileState" :realistic="realistic" @select="selectedId = $event.id" @move="move" />

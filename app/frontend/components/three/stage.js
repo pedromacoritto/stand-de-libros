@@ -5,7 +5,9 @@ import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { PostFX } from './postfx.js'
 import { SpineAtlas, buildBook, bookDims, sharedBookMaterials } from './books.js'
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
-import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments } from './library.js'
+import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments, mergeByMaterial } from './library.js'
+import { woodBox, meterUV, moulding, PROFILES, shadowTextures, shadowMaterial, shadowPlane } from './joinery.js'
+import woodNormalUrl from '../../assets/textures/real/wood-h-nor.webp'
 import { loadModel, heightOf, disposeModels } from './models.js'
 import { styleFor } from './styles.js'
 import apartmentUrl from '../../assets/3d/apartment.exr?url'
@@ -43,15 +45,16 @@ const CASE_W = INNER + SIDE * 2
 const CASE_GAP = 0.12
 const MAX_BOOK_H = 0.27
 const PILE_KEY = 0
+const MIN_DIST = 0.55 // lo más cerca que se acerca la cámara (desde el centro del mueble)
 
 const damp = (current, target, k) => current + (target - current) * k
 
 export class Stage {
-  constructor(canvas, { readonly = false, quality = 'high', effects = quality === 'high', onSelect, onMove, onHover, onAnchors, onLost, onSlow } = {}) {
+  constructor(canvas, { readonly = false, quality = 'high', effects = quality === 'high', onSelect, onMove, onHover, onAnchors, onLost, onSlow, onZoom } = {}) {
     this.canvas = canvas
     this.readonly = readonly
     this.quality = quality
-    this.cb = { onSelect, onMove, onHover, onAnchors, onLost, onSlow }
+    this.cb = { onSelect, onMove, onHover, onAnchors, onLost, onSlow, onZoom }
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.75 : 1.25))
@@ -145,8 +148,11 @@ export class Stage {
         // Las piezas tienen UV en unidades de 1,2 x 0,3 m (ver woodBox)
         this.applyScan(mat, scan, [1.2, 0.3], { color: s.wood.color, shade, roughness: s.wood.roughness + 0.25 })
       } else {
+        // Relieve de la veta y los poros (script/textura_relieve.py): la luz rasante lo marca en los cantos
         const wood = this.tex(woodUrl)
-        Object.assign(mat, { map: wood, bumpMap: mat === this.woodMat ? wood : null, bumpScale: 0.6, normalMap: null, roughnessMap: null, roughness: mat === this.woodMat ? s.wood.roughness : 0.7 })
+        Object.assign(mat, { map: wood, bumpMap: null, normalMap: this.tex(woodNormalUrl), roughnessMap: null, roughness: mat === this.woodMat ? s.wood.roughness : 0.7 })
+        const k = mat === this.woodMat ? 0.55 : 0.2
+        mat.normalScale.set(k, k)
         mat.color.set(s.wood.color).multiplyScalar(2 * (shade === 1 ? 1 : 0.78))
       }
       mat.needsUpdate = true
@@ -349,49 +355,178 @@ export class Stage {
 
   buildCases() {
     disposeChildren(this.caseGroup, false)
+    this.ladder = null
     this.shelfSlots = []
     this.ornaments = new Map()
     const cases = this.wall.bookcases
     if (this.style?.builtIn) return this.buildBuiltInCases(cases)
+    const cfg = { plinth: PLINTH, kick: 0.035, bevel: 0.0025, top: 'overhang', ...this.style?.case }
     const total = cases.length * CASE_W + (cases.length - 1) * CASE_GAP
     this.extent = { left: -total / 2, right: total / 2, height: 0 }
+    // Zócalo y patas en un tono más oscuro: quedan a la sombra bajo el mueble
+    const shadeMat = this.woodMat.clone()
+    shadeMat.color.multiplyScalar(0.5)
+    shadeMat.userData.owned = true
+    const lift = cfg.legs || 0
+    const y0 = lift + cfg.plinth // cara de abajo de la balda inferior
+    const bevel = cfg.bevel
+    // El marco frontal tapa un poco el hueco: los libros empiezan donde acaba el marco
+    const frameIn = cfg.stile ? Math.max(0, cfg.stile - 0.004 - SIDE) : 0
+    const front = DEPTH - 0.012
     cases.forEach((bc, ci) => {
       const x0 = -total / 2 + ci * (CASE_W + CASE_GAP)
       const n = bc.shelves.length
-      const H = PLINTH + n * (CLEAR + BOARD) + BOARD
-      this.extent.height = Math.max(this.extent.height, H + 0.04)
+      const H = y0 + n * (CLEAR + BOARD) + BOARD
       const g = new THREE.Group()
       g.position.x = x0
-      const add = (w, h, d, x, y, z, vertical, mat = this.woodMat) => {
-        const m = new THREE.Mesh(woodBox(w, h, d, vertical), mat)
+      const add = (w, h, d, x, y, z, vertical, mat = this.woodMat, bv = bevel) => {
+        const m = new THREE.Mesh(woodBox(w, h, d, vertical, bv), mat)
         m.position.set(x + w / 2, y + h / 2, z + d / 2)
         m.castShadow = m.receiveShadow = true
         g.add(m)
         return m
       }
-      add(SIDE, H, DEPTH, 0, 0, 0, true)
-      add(SIDE, H, DEPTH, CASE_W - SIDE, 0, 0, true)
-      // Trasera: tablero fino pegado a la pared
-      add(INNER, H - 0.01, 0.008, SIDE, 0.005, 0.004, true, this.backMat)
-      // Zócalo retranqueado y moldura superior que sobresale
-      add(INNER, PLINTH, 0.02, SIDE, 0, DEPTH - 0.035, false)
-      add(CASE_W + 0.03, 0.03, DEPTH + 0.025, -0.015, H, 0, false)
-      if (this.styleName === 'industrial') {
-        // Cantos metálicos en el estilo industrial
-        for (const x of [-0.002, CASE_W - 0.016]) add(0.018, H, 0.018, x, 0, DEPTH - 0.012, true, this.metalMat)
+      const addGeo = (geo, mat = this.woodMat) => {
+        const m = new THREE.Mesh(geo, mat)
+        m.castShadow = m.receiveShadow = true
+        g.add(m)
+        return m
       }
+
+      // Costados y fondo
+      add(SIDE, H - lift, DEPTH, 0, lift, 0, true)
+      add(SIDE, H - lift, DEPTH, CASE_W - SIDE, lift, 0, true)
+      this.buildBack(add, cfg, lift, H)
+
+      // Parte de abajo: zócalo retranqueado, faldón, moldura o patas
+      if (cfg.plinth > 0) {
+        add(INNER, cfg.plinth, 0.02, SIDE, lift, DEPTH - cfg.kick - 0.02, false, shadeMat, 0.001)
+      }
+      if (cfg.skirt) {
+        // Faldón de tablón, a ras del frente y algo más ancho que el mueble
+        add(CASE_W + 0.01, cfg.plinth, 0.028, -0.005, lift, DEPTH - 0.006, false, this.woodMat, bevel)
+      }
+      if (cfg.base) {
+        const prof = PROFILES[cfg.base](cfg.baseScale || 1)
+        const m = addGeo(moulding(prof, CASE_W, DEPTH))
+        m.position.y = lift
+      }
+      if (cfg.legs) {
+        // Patas torneadas que se abren un poco, con un travesaño bajo la balda de abajo
+        const legGeo = new THREE.CylinderGeometry(0.017, 0.011, lift + 0.01, 18)
+        legGeo.translate(0, -(lift + 0.01) / 2 + 0.01, 0)
+        for (const [lx, lz, sx, sz] of [[0.07, 0.07, -1, -1], [CASE_W - 0.07, 0.07, 1, -1], [0.07, DEPTH - 0.06, -1, 1], [CASE_W - 0.07, DEPTH - 0.06, 1, 1]]) {
+          const leg = addGeo(legGeo.clone())
+          leg.position.set(lx, lift, lz)
+          leg.rotation.set(sz * 0.08, 0, -sx * 0.08)
+        }
+        legGeo.dispose()
+        add(INNER, 0.04, 0.02, SIDE, lift - 0.035, DEPTH - 0.04, false, this.woodMat, 0.004)
+      }
+
+      // Baldas (con su canto, si el estilo lo lleva)
       bc.shelves.forEach((shelf, i) => {
-        const y = PLINTH + (n - 1 - i) * (CLEAR + BOARD)
+        const y = y0 + (n - 1 - i) * (CLEAR + BOARD)
         add(INNER, BOARD, DEPTH - 0.012, SIDE, y, 0.008, false)
+        if (cfg.lip && i < n - 1) this.addLip(add, cfg.lip, y)
         this.shelfSlots.push({
           key: shelf.id, shelf, caseIndex: ci,
-          x0: x0 + SIDE + 0.004, x1: x0 + SIDE + INNER - 0.004, y: y + BOARD, front: DEPTH - 0.012,
+          x0: x0 + SIDE + frameIn + 0.004, x1: x0 + SIDE + INNER - frameIn - 0.004, y: y + BOARD, front,
         })
       })
       add(INNER, BOARD, DEPTH - 0.012, SIDE, H - BOARD, 0.008, false)
+
+      // Marco frontal: montantes delante de los costados y travesaño arriba
+      if (cfg.stile) {
+        const sw = cfg.stile
+        const from = cfg.base ? lift + 0.03 : lift
+        add(sw, H - from, 0.02, -0.004, from, DEPTH, true)
+        add(sw, H - from, 0.02, CASE_W - sw + 0.004, from, DEPTH, true)
+        add(CASE_W - 2 * sw + 0.008, 0.05, 0.018, sw - 0.004, H - 0.05, DEPTH)
+        // Junquillo (media caña) en el borde interior de cada montante
+        if (cfg.base) {
+          for (const bx of [sw - 0.004, CASE_W - sw + 0.004]) {
+            const bead = addGeo(meterUV(new THREE.CylinderGeometry(0.005, 0.005, H - from - 0.06, 10), 1))
+            bead.position.set(bx, from + (H - from - 0.05) / 2, DEPTH + 0.016)
+          }
+        }
+      }
+
+      // Remate de arriba
+      let top = H
+      if (cfg.top === 'flush') {
+        add(CASE_W, 0.024, DEPTH, 0, H, 0, false, this.woodMat, bevel * 1.5)
+        top += 0.024
+      } else if (cfg.top === 'plank') {
+        add(CASE_W + 0.05, 0.045, DEPTH + 0.04, -0.025, H, 0, false, this.woodMat, bevel * 1.3)
+        top += 0.045
+      } else if (!cfg.crown) {
+        add(CASE_W + 0.03, 0.03, DEPTH + 0.025, -0.015, H, 0)
+        top += 0.03
+      }
+      if (cfg.crown) {
+        const k = cfg.crownScale || 1
+        const prof = PROFILES[cfg.crown](k)
+        const ch = prof[prof.length - 1][1]
+        const m = addGeo(moulding(prof, CASE_W, DEPTH + (cfg.stile ? 0.02 : 0)))
+        m.position.y = H
+        add(CASE_W, 0.02, DEPTH, 0, H + ch - 0.021, 0, false, this.woodMat, 0.001) // tapa
+        top += ch
+      }
+      if (this.styleName === 'industrial') {
+        // Bastidor de acero: cantoneras hasta el suelo, pletinas arriba y abajo y tacos de apoyo
+        for (const x of [-0.002, CASE_W - 0.016]) add(0.018, top, 0.018, x, 0, DEPTH - 0.012, true, this.metalMat, 0.0015)
+        add(CASE_W, 0.03, 0.006, 0, 0.012, DEPTH + 0.002, false, this.metalMat, 0.001)
+        for (const x of [0.005, CASE_W - 0.045]) add(0.04, 0.012, DEPTH, x, 0, 0, false, this.metalMat, 0.002)
+      }
+      this.extent.height = Math.max(this.extent.height, top + 0.02)
+      mergeByMaterial(g)
       this.caseGroup.add(g)
+      this.addCaseShadows(x0, CASE_W, DEPTH, top, y0, n, cfg)
     })
     this.finishCases()
+  }
+
+  // Fondo del mueble: tablero liso o tablas machihembradas (el chaflán de cada tabla hace la junta)
+  buildBack(add, cfg, lift, H) {
+    const z = 0.004
+    if (!cfg.planks) return add(INNER, H - lift - 0.01, 0.008, SIDE, lift + 0.005, z, true, this.backMat, 0.001)
+    if (cfg.planks === 'v') {
+      const count = Math.round(INNER / 0.1)
+      const w = INNER / count
+      for (let i = 0; i < count; i++) add(w, H - lift - 0.01, 0.01, SIDE + i * w, lift + 0.005, z, true, this.backMat, 0.0025)
+    } else {
+      const count = Math.round((H - lift) / 0.14)
+      const h = (H - lift - 0.01) / count
+      for (let i = 0; i < count; i++) add(INNER, h, 0.01, SIDE, lift + 0.005 + i * h, z, false, this.backMat, 0.003)
+    }
+  }
+
+  // Canto de la balda: listón de madera o pletina de acero que cuelga bajo el frente
+  addLip(add, kind, y) {
+    const h = kind === 'metal' ? 0.028 : 0.036
+    add(INNER, h, kind === 'metal' ? 0.005 : 0.018, SIDE, y + BOARD - h, DEPTH - 0.004, false, kind === 'metal' ? this.metalMat : this.woodMat, kind === 'metal' ? 0.001 : 0.003)
+  }
+
+  // Oclusión horneada: sombra de contacto en el suelo, halo en la pared y penumbra al fondo de cada hueco
+  addCaseShadows(x0, w, d, top, y0, n, cfg) {
+    const t = (this.shadowTex ||= shadowTextures())
+    const g = new THREE.Group()
+    const floorM = shadowMaterial(t.soft, cfg.legs ? 0.5 : 0.75)
+    const floor = shadowPlane(floorM, w + (cfg.legs ? 0.22 : 0.12), d + (cfg.legs ? 0.2 : 0.12), 'y')
+    floor.position.set(x0 + w / 2, 0.0015, d / 2 + 0.01)
+    const wallM = shadowMaterial(t.soft, 0.32)
+    const wall = shadowPlane(wallM, w + 0.22, top + 0.16, 'z')
+    wall.position.set(x0 + w / 2, top / 2, 0.0012)
+    g.add(floor, wall)
+    const holeM = shadowMaterial(t.vignette, 0.5)
+    for (let i = 0; i < n; i++) {
+      const y = y0 + i * (CLEAR + BOARD) + BOARD
+      const hole = shadowPlane(holeM, INNER, CLEAR, 'z')
+      hole.position.set(x0 + SIDE + INNER / 2, y + CLEAR / 2, cfg.planks ? 0.0145 : 0.0125)
+      g.add(hole)
+    }
+    this.caseGroup.add(g)
   }
 
   finishCases() {
@@ -419,6 +554,7 @@ export class Stage {
     const ladder = buildLadder({ rail: built.rail, floorZ: DEPTH + 0.62, woodMat: this.woodMat })
     ladder.position.x = side * (built.extent.right - BUILT_IN.end - 0.32)
     this.caseGroup.add(ladder)
+    this.ladder = ladder
     // Una luz cálida por módulo, delante y arriba, para que la luz de las baldas alcance a los libros
     cases.slice(0, 8).forEach((_, ci) => {
       const x = built.extent.left + BUILT_IN.end + ci * (INNER + BUILT_IN.pilaster) + INNER / 2
@@ -427,6 +563,11 @@ export class Stage {
       l.target.position.set(x, BUILT_IN.base + 0.3, 0)
       this.caseGroup.add(l, l.target)
     })
+    // Sombra de contacto del bajo en el suelo y halo en la pared por encima de la cornisa
+    const t = (this.shadowTex ||= shadowTextures())
+    const floorShadow = shadowPlane(shadowMaterial(t.soft, 0.8), built.extent.right - built.extent.left + 0.1, BUILT_IN.cabinet + 0.14, 'y')
+    floorShadow.position.set((built.extent.left + built.extent.right) / 2, 0.0015, BUILT_IN.cabinet / 2 + 0.01)
+    this.caseGroup.add(floorShadow)
     for (const slot of this.shelfSlots) {
       const items = shelfOrnaments(slot.shelf.id, this.libMats)
       items.forEach((o) => { o.object.visible = false; this.caseGroup.add(o.object) })
@@ -697,6 +838,7 @@ export class Stage {
     if (d.includes('alfombra')) {
       const r = makeRug(this.loader, Math.max(2.2, right - left + 0.6), 1.5)
       r.position.set((left + right) / 2, 0, DEPTH + 0.95)
+      r.userData.flat = true
       this.decorGroup.add(r)
     }
     this.decorReach = reach
@@ -766,6 +908,7 @@ export class Stage {
     if (d.includes('alfombra')) {
       const r = makeRug(this.loader, Math.max(2.4, right - left - 0.8), 2.0, { plain: true })
       r.position.set((left + right) / 2 - sunSide * 0.3, 0, BUILT_IN.cabinet + 1.75)
+      r.userData.flat = true
       this.decorGroup.add(r)
     }
     this.decorReach = 0.3
@@ -773,6 +916,9 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ cámara
+  // La cámara mira a la pared desde `cam` (centro x, y y distancia). En la vista general `cam` es el
+  // encuadre de todo el mueble (`overview`); al acercarse (doble clic, pellizco, rueda) baja la distancia
+  // y el centro se mueve, siempre dentro del encuadre general. `camT` es el destino: se llega suavizando.
   fitCamera() {
     if (!this.extent) return
     const { left, right, height } = this.extent
@@ -783,27 +929,169 @@ export class Stage {
     const tight = this.style?.builtIn
     const w = right - left + (portrait ? 0.12 : tight ? 0.1 : 2 * (this.decorReach || 0.75))
     const h = height + (portrait ? 0.1 : tight ? 0.05 : 0.45)
-    const vFov = (this.camera.fov * Math.PI) / 180
-    const distH = h / 2 / Math.tan(vFov / 2)
-    const distW = w / 2 / (Math.tan(vFov / 2) * this.camera.aspect)
+    const distH = h / 2 / this.tanHalf()
+    const distW = w / 2 / (this.tanHalf() * this.camera.aspect)
     this.baseDist = Math.max(distH, distW) + DEPTH
-    this.lookAt = new THREE.Vector3((left + right) / 2, height * (tight && !portrait ? 0.47 : 0.5), 0.15)
+    this.lookZ = 0.15
+    this.overview = { x: (left + right) / 2, y: height * (tight && !portrait ? 0.47 : 0.5), d: this.baseDist }
+    // Si se estaba mirando de cerca (p. ej. tras mover un libro, que rehace el mueble), se sigue ahí
+    if (this.zoomMode === 'slot') {
+      const slot = this.shelfSlots.find((sl) => sl.key === this.zoomKey)
+      if (slot) this.camT = this.slotView(slot, this.zoomAtX)
+      else this.zoomMode = null
+    }
+    if (this.zoomMode) {
+      this.camT = this.clampView(this.camT)
+      this.cam = this.clampView(this.cam)
+    } else {
+      this.camT = { ...this.overview }
+      this.cam = { ...this.overview }
+    }
+    this.zoomChanged()
     this.updateCamera()
   }
 
+  tanHalf() {
+    return Math.tan((this.camera.fov * Math.PI) / 360)
+  }
+
+  isZoomed() {
+    return !!this.zoomMode
+  }
+
+  // Zoom libre (rueda, pellizco, desplazar): al llegar a la distancia de la vista general, se vuelve a ella
+  setFreeView(v) {
+    this.camT = this.clampView(v)
+    this.cam = { ...this.camT }
+    this.zoomKey = null
+    this.zoomMode = this.camT.d < this.overview.d * 0.995 ? 'free' : null
+    this.zoomChanged()
+    this.updateCamera()
+    this.invalidate()
+  }
+
+  // Encuadre de cerca de una balda: dos baldas de alto, centrado en la balda (o en el punto tocado
+  // si la balda no cabe a lo ancho, como en un móvil en vertical)
+  slotView(slot, atX) {
+    const clear = slot.clear || CLEAR
+    const wantH = clear * 2.1
+    const wantW = Math.max(0.5, Math.min(slot.x1 - slot.x0 + 0.2, wantH * this.camera.aspect))
+    const d = Math.max(wantH / 2 / this.tanHalf(), wantW / 2 / (this.tanHalf() * this.camera.aspect)) + DEPTH - this.lookZ
+    const visW = 2 * (d - (DEPTH - this.lookZ)) * this.tanHalf() * this.camera.aspect
+    const mid = (slot.x0 + slot.x1) / 2
+    const half = (slot.x1 - slot.x0) / 2
+    const x = visW >= slot.x1 - slot.x0 || atX == null ? mid : Math.min(mid + half - visW / 2 + 0.05, Math.max(mid - half + visW / 2 - 0.05, atX))
+    return { x, y: slot.y + clear * 0.45, d: Math.max(d, MIN_DIST) }
+  }
+
+  // El centro no puede salirse del encuadre general (al alejarse vuelve solo a la vista general)
+  clampView(v) {
+    const o = this.overview
+    if (!o) return v
+    const d = Math.min(Math.max(v.d, MIN_DIST), o.d)
+    const spareH = (o.d - d) * this.tanHalf()
+    const spareW = spareH * this.camera.aspect
+    return {
+      x: Math.min(o.x + spareW, Math.max(o.x - spareW, v.x)),
+      y: Math.min(o.y + spareH, Math.max(o.y - spareH, v.y)),
+      d,
+    }
+  }
+
+  // Acerca la cámara a la zona del punto (coordenadas de pantalla normalizadas en this.pointer).
+  // Sobre una balda encuadra la balda; fuera de ellas (pila, decoración), acerca a la mitad.
+  // Si ya se estaba cerca de esa misma balda, vuelve a la vista general.
+  zoomAtPointer() {
+    const p = this.pointOnWall()
+    if (!p) return
+    const slot = this.slotAt(p, 0.03)
+    if (slot) {
+      if (this.zoomMode === 'slot' && this.zoomKey === slot.key) return this.resetZoom()
+      this.zoomMode = 'slot'
+      this.zoomKey = slot.key
+      this.zoomAtX = p.x
+      this.camT = this.clampView(this.slotView(slot, p.x))
+    } else {
+      if (this.isZoomed()) return this.resetZoom()
+      this.zoomMode = 'free'
+      this.zoomKey = null
+      this.camT = this.clampView({ x: p.x, y: Math.max(p.y, 0.35), d: this.overview.d * 0.5 })
+    }
+    this.zoomChanged()
+    this.invalidate()
+  }
+
+  resetZoom() {
+    if (!this.overview) return
+    this.zoomMode = null
+    this.zoomKey = null
+    this.camT = { ...this.overview }
+    this.zoomChanged()
+    this.invalidate()
+  }
+
+  zoomChanged() {
+    const z = this.isZoomed()
+    if (z !== this.zoomedFlag) {
+      this.zoomedFlag = z
+      this.cb.onZoom?.(z)
+    }
+  }
+
+  // Punto del frente del mueble bajo el puntero
+  pointOnWall(z = DEPTH) {
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    const p = new THREE.Vector3()
+    return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), p) ? p : null
+  }
+
+  slotAt(p, margin = 0.05) {
+    return this.shelfSlots.find((slot) => p.x >= slot.x0 - margin && p.x <= slot.x1 + margin && p.y >= slot.y - 0.04 && p.y <= slot.y + (slot.clear || CLEAR) + 0.02)
+  }
+
+  // Metros por píxel en el frente del mueble con la cámara a distancia d
+  metersPerPixel(d) {
+    return (2 * (d - (DEPTH - this.lookZ)) * this.tanHalf()) / Math.max(1, this.canvas.clientHeight)
+  }
+
+  // Zoom continuo (rueda, pellizco) dejando fijo el punto `p` del frente del mueble
+  zoomBy(factor, p) {
+    const v = this.camT
+    const d = Math.min(Math.max(v.d * factor, MIN_DIST), this.overview.d)
+    const k = (d - (DEPTH - this.lookZ)) / (v.d - (DEPTH - this.lookZ))
+    this.setFreeView({ x: p.x + (v.x - p.x) * k, y: p.y + (v.y - p.y) * k, d })
+  }
+
+  // De cerca, los muebles que quedan entre la cámara y la pared (sofá, mesita, escalera) se ocultan
+  hideNearObjects() {
+    const camZ = this.camera.position.z
+    let changed = false
+    const check = (o, z) => {
+      const show = z < camZ - 0.45
+      if (o.visible !== show) { o.visible = show; changed = true }
+    }
+    for (const o of this.decorGroup.children) if (!o.userData.flat) check(o, o.position.z)
+    if (this.ladder) check(this.ladder, this.ladder.position.z + 0.1)
+    if (changed) this.renderer.shadowMap.needsUpdate = true
+  }
+
   updateCamera() {
-    if (!this.lookAt) return
+    if (!this.cam) return
     const { yaw, pitch } = this.view
-    const d = this.baseDist
+    const { x, y, d } = this.cam
+    // Algo más alta que el centro, mirando un poco hacia abajo (menos cuanto más cerca)
+    const rise = 0.12 * (d / (this.overview?.d || d))
     this.camera.position.set(
-      this.lookAt.x + Math.sin(yaw) * d,
-      this.lookAt.y + 0.12 + Math.sin(pitch) * d,
-      this.lookAt.z + Math.cos(yaw) * d,
+      x + Math.sin(yaw) * d,
+      y + rise + Math.sin(pitch) * d,
+      this.lookZ + Math.cos(yaw) * d,
     )
+    this.lookAt = new THREE.Vector3(x, y, this.lookZ)
     this.camera.lookAt(this.lookAt)
     this.camera.updateMatrixWorld()
+    this.hideNearObjects()
     // Enfoque en el frente del mueble
-    this.fx.setFocus(this.camera.position.distanceTo(new THREE.Vector3(this.lookAt.x, this.lookAt.y, DEPTH)))
+    this.fx.setFocus(this.camera.position.distanceTo(new THREE.Vector3(x, y, DEPTH)))
     this.emitAnchors()
   }
 
@@ -836,17 +1124,28 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ eventos
+  // Ratón: clic en un lomo = opciones; arrastrar un lomo = moverlo; doble clic = acercarse a esa balda
+  // (otro doble clic o Esc vuelve); rueda = zoom hacia el puntero; arrastrar el fondo estando cerca = desplazarse.
+  // Táctil: toque = opciones; mantener y arrastrar = mover; doble toque = acercarse; pellizco = zoom y desplazamiento.
   bindEvents() {
     const c = this.canvas
+    this.touches = new Map()
     this.handlers = {
       pointermove: (e) => this.onPointerMove(e),
       pointerdown: (e) => this.onPointerDown(e),
       pointerup: (e) => this.onPointerUp(e),
       pointerleave: () => this.onPointerLeave(),
       pointercancel: (e) => this.onPointerUp(e, true),
+      wheel: (e) => this.onWheel(e),
       webglcontextlost: (e) => { e.preventDefault(); this.cb.onLost?.() },
     }
-    Object.entries(this.handlers).forEach(([k, fn]) => c.addEventListener(k, fn))
+    Object.entries(this.handlers).forEach(([k, fn]) => c.addEventListener(k, fn, k === 'wheel' ? { passive: false } : undefined))
+    this.onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !this.isZoomed()) return
+      if (e.target.closest?.('input, textarea, select, [contenteditable], [role=dialog]')) return
+      this.resetZoom()
+    }
+    window.addEventListener('keydown', this.onKey)
     this.motion = window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches
   }
 
@@ -863,8 +1162,11 @@ export class Stage {
   }
 
   onPointerMove(e) {
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (this.pinch) return this.pinchMove()
     const r = this.setPointer(e)
     if (this.drag) return this.dragMove(e)
+    if (this.pan) return this.panMove(e)
     if (this.press && !this.readonly) {
       const dx = e.clientX - this.press.x
       const dy = e.clientY - this.press.y
@@ -880,7 +1182,7 @@ export class Stage {
       const id = rec?.book.id ?? null
       if (id !== this.hoverId) {
         this.hoverId = id
-        this.canvas.style.cursor = id ? (this.readonly ? 'pointer' : 'grab') : ''
+        this.canvas.style.cursor = id ? (this.readonly ? 'pointer' : 'grab') : this.isZoomed() ? 'move' : ''
         this.cb.onHover?.(rec ? rec.book : null)
       }
       if (rec) this.cb.onHover?.(rec.book, { x: e.clientX - r.left, y: e.clientY - r.top })
@@ -896,24 +1198,111 @@ export class Stage {
   }
 
   onPointerDown(e) {
+    if (e.pointerType !== 'mouse') {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      // Segundo dedo: se cancela lo que hiciera el primero y empieza el pellizco
+      if (this.touches.size === 2) return this.pinchStart()
+      if (this.touches.size > 2) return
+    }
     if (e.button !== 0) return
     this.setPointer(e)
     const rec = this.pick()
-    if (!rec) return
+    this.downAt = { x: e.clientX, y: e.clientY }
+    if (!rec) {
+      // Fondo: estando cerca, arrastrar desplaza la vista
+      if (this.isZoomed()) {
+        this.pan = { x: e.clientX, y: e.clientY, cam: { ...this.camT }, moved: false }
+        this.canvas.setPointerCapture?.(e.pointerId)
+      }
+      return
+    }
     this.press = { x: e.clientX, y: e.clientY, rec, pointerId: e.pointerId, time: performance.now() }
     this.hoverId = null
     this.cb.onHover?.(null)
-    // En táctil hay que mantener pulsado un momento para arrastrar (así el gesto de scroll sigue funcionando)
+    // En táctil hay que mantener pulsado un momento para arrastrar (así el gesto de desplazar sigue funcionando)
     if (e.pointerType !== 'mouse') this.press.touchHold = true
   }
 
   onPointerUp(e, cancelled = false) {
+    this.touches.delete(e.pointerId)
+    if (this.pinch) {
+      // El gesto termina cuando se levantan todos los dedos; sin toques sueltos al final
+      if (!this.touches.size) this.pinch = null
+      return
+    }
     if (this.drag) return this.dragEnd(cancelled)
+    const pan = this.pan
+    this.pan = null
     const press = this.press
     this.press = null
-    if (!press || cancelled) return
-    const rec = this.pick()
-    if (rec && rec === press.rec) this.cb.onSelect?.(rec.book)
+    if (cancelled) return
+    if (pan?.moved) return
+    if (press) {
+      this.setPointer(e)
+      const rec = this.pick()
+      if (rec && rec === press.rec) this.cb.onSelect?.(rec.book)
+    }
+    this.detectDoubleTap(e)
+  }
+
+  // Doble clic o doble toque en el mismo sitio: acercarse (o volver, si ya se estaba cerca de esa balda)
+  detectDoubleTap(e) {
+    const now = performance.now()
+    const last = this.lastTap
+    if (last && now - last.time < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) {
+      this.lastTap = null
+      this.setPointer(e)
+      this.zoomAtPointer()
+    } else {
+      this.lastTap = { time: now, x: e.clientX, y: e.clientY }
+    }
+  }
+
+  onWheel(e) {
+    if (!this.overview) return
+    e.preventDefault()
+    this.setPointer(e)
+    const p = this.pointOnWall()
+    if (!p) return
+    // ctrlKey: pellizco en el trackpad (Chrome, Safari, Firefox lo envían así)
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+    this.zoomBy(Math.exp(dy * (e.ctrlKey ? 0.01 : 0.0015)), p)
+  }
+
+  panMove(e) {
+    const pan = this.pan
+    const dx = e.clientX - pan.x
+    const dy = e.clientY - pan.y
+    if (!pan.moved && dx * dx + dy * dy < 25) return
+    pan.moved = true
+    const k = this.metersPerPixel(pan.cam.d)
+    this.setFreeView({ x: pan.cam.x - dx * k, y: pan.cam.y + dy * k, d: pan.cam.d })
+  }
+
+  pinchStart() {
+    // Si el primer dedo estaba arrastrando un libro, el libro vuelve a su sitio
+    if (this.drag) this.dragEnd(true)
+    this.press = null
+    this.pan = null
+    this.lastTap = null
+    const [a, b] = [...this.touches.values()]
+    this.pinch = { span: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cam: { ...this.camT } }
+  }
+
+  pinchMove() {
+    if (this.touches.size < 2) return
+    const [a, b] = [...this.touches.values()]
+    const span = Math.hypot(a.x - b.x, a.y - b.y) || 1
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    const { cam, span: span0, mid: mid0 } = this.pinch
+    // Punto de la pared bajo el centro del pellizco al empezar: se queda bajo los dedos
+    const r = this.canvas.getBoundingClientRect()
+    const k0 = this.metersPerPixel(cam.d)
+    const px = cam.x + (mid0.x - r.left - r.width / 2) * k0
+    const py = cam.y - (mid0.y - r.top - r.height / 2) * k0
+    const d = Math.min(Math.max(cam.d * (span0 / span), MIN_DIST), this.overview.d)
+    const k = this.metersPerPixel(d)
+    this.setFreeView({ x: px - (mid.x - r.left - r.width / 2) * k, y: py + (mid.y - r.top - r.height / 2) * k, d })
   }
 
   // ------------------------------------------------------------------ arrastrar
@@ -995,9 +1384,20 @@ export class Stage {
     let moving = false
 
     const v = this.view
+    let camMoved = false
     if (Math.abs(v.tYaw - v.yaw) > 1e-4 || Math.abs(v.tPitch - v.pitch) > 1e-4) {
       v.yaw = damp(v.yaw, v.tYaw, 0.08)
       v.pitch = damp(v.pitch, v.tPitch, 0.08)
+      camMoved = true
+    }
+    // Acercarse o alejarse con suavidad
+    const c = this.cam
+    const t = this.camT
+    if (c && t && Math.abs(c.x - t.x) + Math.abs(c.y - t.y) + Math.abs(c.d - t.d) > 2e-4) {
+      for (const k of ['x', 'y', 'd']) c[k] = damp(c[k], t[k], 0.12)
+      camMoved = true
+    } else if (c && t) Object.assign(c, t)
+    if (camMoved) {
       this.updateCamera()
       moving = true
     }
@@ -1057,6 +1457,7 @@ export class Stage {
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
     Object.entries(this.handlers).forEach(([k, fn]) => this.canvas.removeEventListener(k, fn))
+    window.removeEventListener('keydown', this.onKey)
     for (const rec of [...this.records.values()]) this.removeRecord(rec)
     this.atlas.dispose()
     ;[this.roomGroup, this.caseGroup, this.decorGroup].forEach((g) => disposeChildren(g))
@@ -1070,29 +1471,6 @@ export class Stage {
     this.fx.dispose()
     this.renderer.dispose()
   }
-}
-
-// Caja con UV en metros para que la veta tenga la misma escala en todas las piezas.
-// `vertical`: la veta corre a lo largo del eje y (laterales, fondo).
-function woodBox(w, h, d, vertical) {
-  const geo = new THREE.BoxGeometry(w, h, d)
-  const uv = geo.attributes.uv
-  const TW = 1.2
-  const TH = 0.3
-  // Orden de caras de BoxGeometry: +x, -x, +y, -y, +z, -z (4 vértices cada una)
-  const faceSize = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]
-  for (let f = 0; f < 6; f++) {
-    const [su, sv] = faceSize[f]
-    for (let k = 0; k < 4; k++) {
-      const i = f * 4 + k
-      const u = uv.getX(i)
-      const v = uv.getY(i)
-      const grainAlongV = vertical ? f !== 2 && f !== 3 : f === 0 || f === 1
-      if (grainAlongV) uv.setXY(i, (v * sv) / TW, (u * su) / TH)
-      else uv.setXY(i, (u * su) / TW, (v * sv) / TH)
-    }
-  }
-  return geo
 }
 
 // userData.shared = true: no se libera nada; 'material': se libera la geometría pero no el material.
