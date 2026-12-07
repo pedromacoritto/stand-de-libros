@@ -3,6 +3,7 @@
 // Cada libro tiene una "encuadernación" estable (según su id) para que la balda no parezca repetida.
 import { computed } from 'vue'
 import { bindingFor, spineDesign, isLight, publisherFits } from './spine.js'
+import { vPeek } from '../peek/peek.js'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -57,8 +58,8 @@ const horizontalTitle = computed(() => width.value >= 46)
 
 <template>
   <button
-    type="button" class="book3d" :class="[binding.kind, `layout-${design.layout}`, { gilt, photo: !!book.spine_photo_url, leaning: !!lean, favorite: book.favorite, 'has-head': !!design.head, 'has-foot': !!design.foot }]"
-    :data-status="book.status" :style="style" :title="`${book.title}${book.authors?.[0] ? ' · ' + book.authors[0] : ''}`"
+    v-peek="book" type="button" class="book3d" :class="[binding.kind, `layout-${design.layout}`, { gilt, photo: !!book.spine_photo_url, leaning: !!lean, favorite: book.favorite, 'has-head': !!design.head, 'has-foot': !!design.foot }]"
+    :data-status="book.status" :style="style" :aria-label="`${book.title}${book.authors?.[0] ? ' · ' + book.authors[0] : ''}`"
     @click="$emit('select', book)"
   >
     <span class="face spine">
@@ -91,11 +92,13 @@ const horizontalTitle = computed(() => width.value >= 46)
   transform-origin: 0 100%;
   transition: transform .25s cubic-bezier(.2,.7,.3,1);
   font-family: var(--spine-font);
+  -webkit-touch-callout: none; user-select: none;
 }
 .book3d.leaning { transform: rotate(calc(var(--lean) * -1)); }
-/* Sacar el libro de la balda: hacia el espectador y un poco hacia arriba */
+/* Asomar el libro al pasar el ratón (poco: si se mueve mucho, un lomo fino se escapa de debajo del
+   puntero). Si el ratón se queda, el libro sale del todo y enseña la tapa (peek/BookPeek.vue). */
 .book3d:hover, .book3d:focus-visible {
-  transform: translateZ(30px) translateY(-6px);
+  transform: translateZ(10px) translateY(-5px);
   outline: none;
 }
 .book3d:focus-visible .spine { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }

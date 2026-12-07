@@ -7,6 +7,7 @@ import BookSearch from '../../components/BookSearch.vue'
 import BookPanel from '../../components/BookPanel.vue'
 import BookPile from '../../components/BookPile.vue'
 import WallBar from '../../components/WallBar.vue'
+import BookPeek from '../../components/peek/BookPeek.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
 import Bookcase3D from '../../components/real/Bookcase3D.vue'
@@ -125,6 +126,7 @@ function move({ id, shelfId, position }) {
       </template>
     </component>
 
+    <BookPeek v-if="!is3d" />
     <BookPanel v-if="selected" :book="selected" @close="selectedId = null" />
     <BookSearch v-if="addingTo" :shelf="addingTo" @close="addingTo = null" />
   </AppLayout>

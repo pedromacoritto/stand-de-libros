@@ -18,6 +18,7 @@ Rails.application.routes.draw do
   resources :reading_goals, only: %i[create destroy]
   get "s/:token", to: "public_rooms#show", as: :public_room
   get "books/search", to: "books#search", as: :search_books
+  get "books/:id/cover", to: "books#cover", as: :book_cover
   resources :user_books, only: %i[create update destroy] do
     member do
       patch :move

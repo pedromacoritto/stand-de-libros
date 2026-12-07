@@ -1,6 +1,7 @@
 <script setup>
 import { VueDraggable } from 'vue-draggable-plus'
 import { spineDesign } from './real/spine.js'
+import { vPeek } from './peek/peek.js'
 
 // `pile` es un objeto { books: [] } para que el arrastre pueda modificar la lista
 const props = defineProps({
@@ -23,9 +24,9 @@ function onEnd(evt) {
       ghost-class="ghost" :delay="120" :delay-on-touch-only="true" @end="onEnd"
     >
       <button
-        v-for="book in pile.books" :key="book.id" :data-id="book.id" type="button" class="lying"
+        v-for="book in pile.books" :key="book.id" v-peek="{ book, lying: true }" :data-id="book.id" type="button" class="lying"
         :style="{ '--spine-color': spineDesign(book).bg, '--ink': spineDesign(book).ink, width: `${Math.min(170, book.height_mm * 0.55)}px`, height: `${Math.max(9, book.thickness_mm * 0.55)}px` }"
-        :title="book.title" @click="emit('select', book)"
+        :aria-label="book.title" @click="emit('select', book)"
       >{{ book.title }}</button>
     </VueDraggable>
   </div>

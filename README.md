@@ -37,9 +37,16 @@ bin/rails lomos:generar            # solo los que no tienen lomo generado
 FORZAR=1 bin/rails lomos:generar   # todos otra vez
 ```
 
+### Ver la tapa
+
+Con el ratón quieto un instante sobre un lomo (unos 0,4 s), el libro sale de la balda, crece y gira para enseñar la portada, con una ficha al lado: título, autor, estado, progreso y valoración. Pasando de un lomo a otro, el siguiente sale enseguida, como hojeando la balda. En el móvil se hace con una pulsación larga (soltar no abre el panel; un toque en el libro sí, y un toque fuera lo devuelve). El clic, el arrastre y el zoom funcionan igual que antes: al pulsar, el libro vuelve a su sitio al instante.
+
+- Vistas ilustrada y 2.5D: `components/peek/` (directiva `v-peek` en los lomos y una copia del libro en CSS 3D, `BookPeek.vue`).
+- Vista 3D: dentro del motor (`three/stage.js`, "ver la tapa"). El libro viaja hacia la cámara por su línea de visión, la tapa se pinta en un plano con la portada y el enfoque pasa del mueble al libro.
+- La portada se sirve desde `/books/:id/cover` (`CoverFetcher`, solo desde Google Books y Open Library), porque WebGL no puede usar imágenes de otro dominio sin CORS. Sin portada se dibuja una con los colores del lomo.
+
 ## Pendiente
 
-- **Ver la tapa al pasar el ratón por un lomo.** Propuesta: tras un instante con el ratón encima, el libro sale un poco de la balda y gira para enseñar la portada (en 3D de verdad en la vista 3D, con CSS 3D en la 2.5D), con una ficha pequeña al lado: título, autor, estado y progreso. Sin bloquear el clic ni el arrastre. En móvil, con una pulsación larga.
 - Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
 - Iluminación horneada de verdad en la vista 3D (mapas de luz calculados por estilo). Por ahora la oclusión va "horneada" a mano con planos de sombra suave (suelo, pared y fondo de cada hueco, en `three/joinery.js`).

@@ -3,6 +3,7 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Stage } from './stage.js'
 import { webglAvailable } from './webgl.js'
+import PeekCard from '../peek/PeekCard.vue'
 
 const props = defineProps({
   room: { type: Object, required: true }, // { bookcases: [{ shelves: [{ id, books }] }] }
@@ -21,6 +22,25 @@ const loading = ref(true)
 const anchors = ref([])
 const hover = ref(null)
 const zoomed = ref(false)
+// Libro sacado de la balda: la ficha va al lado de donde quedó en pantalla
+const peek = ref(null)
+const CARD_W = 220
+function placePeek(book, box, touch) {
+  if (!book) { peek.value = null; return }
+  const r = canvas.value.getBoundingClientRect()
+  const gap = 14
+  let left
+  let top = Math.min(Math.max(box.top + 8, 10), r.height - 190)
+  if (box.right + gap + CARD_W <= r.width - 10) left = box.right + gap
+  else if (box.left - gap - CARD_W >= 10) left = box.left - gap - CARD_W
+  else {
+    // No cabe al lado (móvil en vertical): debajo, o encima si no hay sitio
+    left = Math.min(Math.max((box.left + box.right) / 2 - CARD_W / 2, 10), r.width - CARD_W - 10)
+    top = box.bottom + gap + 170 <= r.height ? box.bottom + gap : Math.max(10, box.top - gap - 170)
+  }
+  const fresh = peek.value?.book.id !== book.id
+  peek.value = { book, touch, left, top, key: fresh ? (peek.value?.key || 0) + 1 : peek.value.key }
+}
 
 // Efectos de cámara (sombras de contacto, desenfoque, halo). Se recuerda la elección en este navegador;
 // si no hay elección, se activan en ordenadores y se apagan solos si el equipo va justo.
@@ -53,6 +73,7 @@ onMounted(async () => {
       onSelect: (book) => emit('select', book),
       onMove: (m) => emit('move', m),
       onAnchors: (list) => { anchors.value = list },
+      onPeek: placePeek,
       onHover: (book, at) => { hover.value = book && at ? { book, ...at } : book ? hover.value : null },
       onLost: () => emit('unsupported'),
       onZoom: (z) => { zoomed.value = z },
@@ -68,7 +89,15 @@ onMounted(async () => {
     loading.value = false
   }
 })
-onBeforeUnmount(() => stage.value?.dispose())
+// En táctil la ficha se queda abierta: un toque fuera de la escena (botones, barra) también la cierra
+function closePeekOutside(e) {
+  if (peek.value && e.target !== canvas.value) stage.value?.setPeek(null)
+}
+onMounted(() => window.addEventListener('pointerdown', closePeekOutside, true))
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', closePeekOutside, true)
+  stage.value?.dispose()
+})
 
 watch(() => [props.styleName, props.decor], () => stage.value?.setStyle(props.styleName, props.decor), { deep: true })
 watch(() => [props.room, props.pile], () => stage.value?.setData(props.room, props.pile))
@@ -84,7 +113,11 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
         :style="{ transform: `translate(${a.x}px, ${a.y}px) translate(-50%, -50%)` }" @click="emit('add', a.shelf)"
       >+</button>
     </template>
-    <div v-if="hover" class="tip" :style="{ transform: `translate(${hover.x + 14}px, ${hover.y + 18}px)` }">
+    <PeekCard
+      v-if="peek" :key="peek.key" class="peek-card-3d" :book="peek.book" :touch="peek.touch" :readonly="readonly"
+      :style="{ transform: `translate(${peek.left}px, ${peek.top}px)` }"
+    />
+    <div v-if="hover && !peek" class="tip" :style="{ transform: `translate(${hover.x + 14}px, ${hover.y + 18}px)` }">
       <strong>{{ hover.book.title }}</strong><span v-if="hover.book.authors?.length"> · {{ hover.book.authors[0] }}</span>
     </div>
     <button
@@ -135,6 +168,8 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
   max-width: 280px; padding: .35rem .6rem; border-radius: 6px;
   background: rgba(20,18,15,.85); color: #fff; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.peek-card-3d { position: absolute; left: 0; top: 0; z-index: 3; animation: peek-card-in .22s ease-out both; }
+@keyframes peek-card-in { from { opacity: 0; } to { opacity: 1; } }
 .loading {
   position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
   color: #e9e2d6; font-size: .95rem; background: #1a1612;

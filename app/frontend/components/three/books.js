@@ -417,3 +417,77 @@ export function bookDims(book, maxH) {
   const d = Math.min(0.24, h * 0.7)
   return { w, h, d }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Portada dibujada (para libros sin imagen, o mientras llega la de verdad): color, franjas y título
+// sacados del mismo diseño que el lomo, para que tapa y lomo casen.
+// ---------------------------------------------------------------------------------------------
+export function drawCover(book, width = 340, height = 512) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  const design = spineDesign(book)
+  const binding = bindingFor(book)
+  const family = binding.kind === 'paperback' ? SANS : SERIF
+  ctx.fillStyle = design.bg
+  ctx.fillRect(0, 0, width, height)
+  const glow = ctx.createRadialGradient(width * 0.3, height * 0.2, 0, width * 0.3, height * 0.2, height * 0.8)
+  glow.addColorStop(0, 'rgba(255,255,255,.12)')
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, width, height)
+  if (design.head) { ctx.fillStyle = design.head; ctx.fillRect(0, 0, width, height * ZONES.head[1]) }
+  if (design.foot) { ctx.fillStyle = design.foot; ctx.fillRect(0, height * ZONES.foot[0], width, height * (1 - ZONES.foot[0])) }
+
+  ctx.fillStyle = design.accent
+  ctx.fillRect(width * 0.33, height * 0.2, width * 0.34, 3)
+
+  // Título en varias líneas, centrado
+  ctx.fillStyle = design.ink
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'top'
+  const title = binding.upper ? book.title.toUpperCase() : book.title
+  let size = 40
+  let lines
+  do {
+    ctx.font = `600 ${size}px ${family}`
+    lines = wrap(ctx, title, width * 0.78)
+    size -= 2
+  } while ((lines.length > 4 || lines.some((l) => ctx.measureText(l).width > width * 0.84)) && size > 20)
+  lines = lines.slice(0, 5)
+  const lh = size * 1.22
+  lines.forEach((l, i) => ctx.fillText(l, width / 2, height * 0.26 + i * lh))
+  const author = (book.authors || [])[0]
+  if (author) {
+    ctx.font = `400 ${Math.round(size * 0.62)}px ${family}`
+    ctx.globalAlpha = 0.9
+    ctx.fillText(fitText(ctx, author, width * 0.8, Math.round(size * 0.62), family, '400'), width / 2, height * 0.26 + lines.length * lh + size * 0.9)
+    ctx.globalAlpha = 1
+  }
+  if (book.publisher) {
+    ctx.fillStyle = design.foot ? design.footInk : design.ink
+    ctx.textBaseline = 'middle'
+    ctx.fillText(fitText(ctx, book.publisher.toUpperCase(), width * 0.8, 16, SANS, '500'), width / 2, height * (ZONES.foot[0] + 1) / 2)
+  }
+  // Bisagra de la tapa junto al lomo
+  const hinge = ctx.createLinearGradient(0, 0, width * 0.09, 0)
+  hinge.addColorStop(0, 'rgba(0,0,0,.35)')
+  hinge.addColorStop(0.3, 'rgba(255,255,255,.1)')
+  hinge.addColorStop(0.55, 'rgba(0,0,0,.18)')
+  hinge.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = hinge
+  ctx.fillRect(0, 0, width * 0.09, height)
+  return canvas
+}
+
+function wrap(ctx, text, max) {
+  const lines = []
+  let line = ''
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word
+    if (ctx.measureText(next).width > max && line) { lines.push(line); line = word } else line = next
+  }
+  if (line) lines.push(line)
+  return lines
+}
