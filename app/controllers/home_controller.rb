@@ -8,7 +8,8 @@ class HomeController < InertiaController
       styles: Room::STYLES,
       rooms: user.rooms.order(:id).map { |r| { id: r.id, name: r.name } },
       room: serializer.room,
-      pile: serializer.pile(user)
+      pile: serializer.pile(user),
+      progression: user.progression_state.wall_props
     }
   end
 end

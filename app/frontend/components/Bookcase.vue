@@ -5,6 +5,7 @@ import BookSpine from './BookSpine.vue'
 defineProps({
   bookcase: { type: Object, required: true },
   readonly: { type: Boolean, default: false },
+  inRow: { type: Boolean, default: false },
 })
 const emit = defineEmits(['add', 'select', 'move'])
 
@@ -20,7 +21,7 @@ function onEnd(evt) {
 </script>
 
 <template>
-  <div class="bookcase">
+  <div class="bookcase" :class="{ 'in-row': inRow }">
     <div class="crown" aria-hidden="true" />
     <div class="carcass">
       <div v-for="shelf in bookcase.shelves" :key="shelf.id" class="shelf">
@@ -53,6 +54,7 @@ function onEnd(evt) {
   /* Sombra proyectada en la pared (box-shadow: más barata que filter al arrastrar) */
   box-shadow: 22px 10px 28px -6px var(--shelf-shadow), -6px 6px 16px -8px var(--shelf-shadow);
 }
+.bookcase.in-row { width: 660px; flex: none; }
 .crown {
   height: 18px; margin: 0 -8px;
   border-radius: 3px 3px 0 0;

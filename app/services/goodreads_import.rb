@@ -61,6 +61,8 @@ class GoodreadsImport
       Book.create!(
         source: "goodreads", external_id: row["Book Id"].to_s, title: title, authors: authors,
         isbn13: isbn13, pages: row["Number of Pages"].to_i.nonzero?, publisher: row["Publisher"].presence,
+        # Las estanterías de Goodreads a menudo son géneros ("fantasy, to-read"): se aprovechan
+        genres: Genres.from(row["Bookshelves"].to_s.split(",")),
         cover_url: (isbn13 && "https://covers.openlibrary.org/b/isbn/#{isbn13}-M.jpg"),
         # Color de paleta mientras SpineDesignJob descarga la portada en segundo plano
         spine_color: SpineColor.fallback_for(title)

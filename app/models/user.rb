@@ -6,6 +6,8 @@ class User < ApplicationRecord
   has_many :rooms, dependent: :destroy
   has_many :user_books, dependent: :destroy
   has_many :reading_goals, dependent: :destroy
+  has_many :achievements, dependent: :delete_all
+  has_many :reading_days, dependent: :delete_all
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
 
@@ -13,10 +15,13 @@ class User < ApplicationRecord
                             format: { with: URI::MailTo::EMAIL_REGEXP }
   validates :password, length: { minimum: 8 }, allow_nil: true
   validates :scene_version, inclusion: { in: SCENE_VERSIONS }
+  validates :progression, inclusion: { in: Progression::MODES }
 
   def room_shelves
     Shelf.joins(bookcase: :room).where(rooms: { user_id: id })
   end
+
+  def progression_state = Progression.new(self)
 
   # Su primera pared (se crea si aún no tiene ninguna)
   def room

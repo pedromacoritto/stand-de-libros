@@ -5,6 +5,7 @@ class ReadingGoalsController < InertiaController
     goal.target = params.require(:target)
 
     if goal.save
+      track_progress!
       redirect_to stats_path(year: goal.year), notice: "Reto guardado: #{goal.target} libros en #{goal.year}."
     else
       redirect_to stats_path(year: goal.year), inertia: { errors: goal.errors }

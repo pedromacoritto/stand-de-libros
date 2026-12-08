@@ -6,6 +6,7 @@ import { PostFX } from './postfx.js'
 import { SpineAtlas, buildBook, bookDims, sharedBookMaterials, drawCover } from './books.js'
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
 import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments, mergeByMaterial } from './library.js'
+import { LOFT, SHOWCASE, buildLoft, buildShowcase, buildLadderRail } from './zones.js'
 import { woodBox, meterUV, moulding, PROFILES, shadowTextures, shadowMaterial, shadowPlane } from './joinery.js'
 import woodNormalUrl from '../../assets/textures/real/wood-h-nor.webp'
 import { loadModel, heightOf, disposeModels } from './models.js'
@@ -247,7 +248,7 @@ export class Stage {
     disposeChildren(this.roomGroup)
     const s = this.style
     const wallW = 14
-    const wallH = 3.2
+    const wallH = this.roomHeight || 3.2
     let wallMat
     const wallScan = s.scan?.wall && scanSet(s.scan.wall)
     if (wallScan) {
@@ -359,9 +360,10 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ datos
-  setData(wall, pile) {
+  setData(wall, pile, favorites = []) {
     this.wall = wall
     this.pile = pile
+    this.favorites = favorites
     this.buildCases()
     this.syncBooks()
     this.layoutAll(true)
@@ -375,11 +377,22 @@ export class Stage {
     this.ladder = null
     this.shelfSlots = []
     this.ornaments = new Map()
-    const cases = this.wall.bookcases
-    if (this.style?.builtIn) return this.buildBuiltInCases(cases)
+    this.showcasePicks = []
+    // Módulos del suelo y del altillo (tier 1), que van encima con su propio suelo
+    const ground = this.wall.bookcases.filter((bc) => !bc.tier)
+    const loft = this.wall.bookcases.filter((bc) => bc.tier === 1)
+    if (this.style?.builtIn) this.buildBuiltInCases(ground)
+    else this.buildCaseRow(ground)
+    this.buildZones(loft)
+    this.finishCases()
+  }
+
+  // Una fila de módulos. Con `baseY` > 0 es la fila del altillo (no cambia el encuadre base).
+  buildCaseRow(cases, baseY = 0) {
     const cfg = { plinth: PLINTH, kick: 0.035, bevel: 0.0025, top: 'overhang', ...this.style?.case }
     const total = cases.length * CASE_W + (cases.length - 1) * CASE_GAP
-    this.extent = { left: -total / 2, right: total / 2, height: 0 }
+    const row = { left: -total / 2, right: total / 2, height: 0 }
+    if (!baseY) this.extent = row
     // Zócalo y patas en un tono más oscuro: quedan a la sombra bajo el mueble
     const shadeMat = this.woodMat.clone()
     shadeMat.color.multiplyScalar(0.5)
@@ -395,7 +408,7 @@ export class Stage {
       const n = bc.shelves.length
       const H = y0 + n * (CLEAR + BOARD) + BOARD
       const g = new THREE.Group()
-      g.position.x = x0
+      g.position.set(x0, baseY, 0)
       const add = (w, h, d, x, y, z, vertical, mat = this.woodMat, bv = bevel) => {
         const m = new THREE.Mesh(woodBox(w, h, d, vertical, bv), mat)
         m.position.set(x + w / 2, y + h / 2, z + d / 2)
@@ -447,8 +460,8 @@ export class Stage {
         add(INNER, BOARD, DEPTH - 0.012, SIDE, y, 0.008, false)
         if (cfg.lip && i < n - 1) this.addLip(add, cfg.lip, y)
         this.shelfSlots.push({
-          key: shelf.id, shelf, caseIndex: ci,
-          x0: x0 + SIDE + frameIn + 0.004, x1: x0 + SIDE + INNER - frameIn - 0.004, y: y + BOARD, front,
+          key: shelf.id, shelf, caseIndex: ci, loft: baseY > 0,
+          x0: x0 + SIDE + frameIn + 0.004, x1: x0 + SIDE + INNER - frameIn - 0.004, y: baseY + y + BOARD, front,
         })
       })
       add(INNER, BOARD, DEPTH - 0.012, SIDE, H - BOARD, 0.008, false)
@@ -496,12 +509,68 @@ export class Stage {
         add(CASE_W, 0.03, 0.006, 0, 0.012, DEPTH + 0.002, false, this.metalMat, 0.001)
         for (const x of [0.005, CASE_W - 0.045]) add(0.04, 0.012, DEPTH, x, 0, 0, false, this.metalMat, 0.002)
       }
-      this.extent.height = Math.max(this.extent.height, top + 0.02)
+      row.height = Math.max(row.height, baseY + top + 0.02)
       mergeByMaterial(g)
       this.caseGroup.add(g)
-      this.addCaseShadows(x0, CASE_W, DEPTH, top, y0, n, cfg)
+      this.addCaseShadows(x0, CASE_W, DEPTH, top, y0, n, cfg, baseY)
     })
-    this.finishCases()
+    return row
+  }
+
+  // Lo que se desbloquea con los niveles: vitrina de favoritos, escalera corrediza y altillo
+  buildZones(loft) {
+    const decor = this.decor || []
+    const sunSide = this.style?.sun === 'left' ? -1 : 1
+    const ground = { ...this.extent }
+    // Escalera corrediza en muebles normales (el empotrado ya trae la suya)
+    if (decor.includes('escalera') && !this.style?.builtIn && ground.height > 0.9) {
+      const { group, rail } = buildLadderRail({ left: ground.left + 0.02, right: ground.right - 0.02, y: ground.height - 0.07, z: DEPTH + 0.07 })
+      this.caseGroup.add(group)
+      const ladder = buildLadder({ rail, floorZ: DEPTH + 0.5, woodMat: this.woodMat })
+      ladder.position.x = -sunSide * (ground.right - 0.45)
+      this.caseGroup.add(ladder)
+      this.ladder = ladder
+    }
+    // Vitrina de favoritos, junto al mueble del lado del rincón de lectura
+    if (decor.includes('vitrina')) {
+      const side = -sunSide
+      const { group, picks } = buildShowcase({
+        books: this.favorites || [], height: Math.min(ground.height, 1.6), woodMat: this.woodMat, backMat: this.backMat,
+        loader: this.loader, onCover: () => this.invalidate(),
+      })
+      const x = side < 0 ? this.extent.left - 0.14 - SHOWCASE.w : this.extent.right + 0.14
+      group.position.set(x, 0, 0.01)
+      this.caseGroup.add(group)
+      this.showcasePicks = picks
+      if (side < 0) this.extent.left = x
+      else this.extent.right = x + SHOWCASE.w
+      const t = (this.shadowTex ||= shadowTextures())
+      const sh = shadowPlane(shadowMaterial(t.soft, 0.7), SHOWCASE.w + 0.1, SHOWCASE.d + 0.1, 'y')
+      sh.position.set(x + SHOWCASE.w / 2, 0.0015, SHOWCASE.d / 2)
+      this.caseGroup.add(sh)
+    }
+    // Altillo: suelo sobre los muebles, barandilla, escalera de caracol y los módulos de arriba
+    if (loft.length) {
+      const y = ground.height + LOFT.gap
+      const row = this.buildCaseRow(loft, y + LOFT.deck)
+      const built = buildLoft({
+        span: { left: Math.min(ground.left, row.left), right: Math.max(ground.right, row.right) },
+        y, depth: DEPTH, side: sunSide, woodMat: this.woodMat, metalMat: this.metalMat, styleName: this.styleName,
+      })
+      this.caseGroup.add(built.group)
+      this.loftStair = built.stair
+      this.extent.left = Math.min(this.extent.left, built.extent.left)
+      this.extent.right = Math.max(this.extent.right, built.extent.right)
+      this.extent.height = Math.max(row.height, built.extent.top + LOFT.rail)
+    } else {
+      this.loftStair = null
+    }
+    // La habitación crece hacia arriba si hace falta (altillo sobre un mueble alto)
+    const roomH = Math.max(3.2, this.extent.height + 0.3)
+    if (roomH !== this.roomHeight) {
+      this.roomHeight = roomH
+      if (this.style) this.buildRoom()
+    }
   }
 
   // Fondo del mueble: tablero liso o tablas machihembradas (el chaflán de cada tabla hace la junta)
@@ -526,9 +595,10 @@ export class Stage {
   }
 
   // Oclusión horneada: sombra de contacto en el suelo, halo en la pared y penumbra al fondo de cada hueco
-  addCaseShadows(x0, w, d, top, y0, n, cfg) {
+  addCaseShadows(x0, w, d, top, y0, n, cfg, baseY = 0) {
     const t = (this.shadowTex ||= shadowTextures())
     const g = new THREE.Group()
+    g.position.y = baseY
     const floorM = shadowMaterial(t.soft, cfg.legs ? 0.5 : 0.75)
     const floor = shadowPlane(floorM, w + (cfg.legs ? 0.22 : 0.12), d + (cfg.legs ? 0.2 : 0.12), 'y')
     floor.position.set(x0 + w / 2, 0.0015, d / 2 + 0.01)
@@ -590,7 +660,6 @@ export class Stage {
       items.forEach((o) => { o.object.visible = false; this.caseGroup.add(o.object) })
       this.ornaments.set(slot.key, items)
     }
-    this.finishCases()
   }
 
   // Coloca los objetos de cada balda en el hueco que dejan los libros (de derecha a izquierda)
@@ -1350,6 +1419,13 @@ export class Stage {
     return hit ? this.records.get(hit.object.userData.bookId) : null
   }
 
+  // Libro de la vitrina bajo el puntero (los favoritos se ven de frente, no están en las baldas)
+  pickShowcase() {
+    if (!this.showcasePicks?.length) return null
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    return this.raycaster.intersectObjects(this.showcasePicks, false)[0]?.object.userData.book || null
+  }
+
   onPointerMove(e) {
     if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.pinch) return this.pinchMove()
@@ -1369,9 +1445,15 @@ export class Stage {
       }
       const rec = this.pick()
       const id = rec?.book.id ?? null
+      // Favoritos de la vitrina: solo cambia el cursor (se abren con un clic)
+      const overShowcase = !rec && !!this.pickShowcase()
+      if (overShowcase !== !!this.overShowcase) {
+        this.overShowcase = overShowcase
+        if (!id) this.canvas.style.cursor = overShowcase ? 'pointer' : this.isZoomed() ? 'move' : ''
+      }
       if (id !== this.hoverId) {
         this.hoverId = id
-        this.canvas.style.cursor = id ? (this.readonly ? 'pointer' : 'grab') : this.isZoomed() ? 'move' : ''
+        this.canvas.style.cursor = id ? (this.readonly ? 'pointer' : 'grab') : overShowcase ? 'pointer' : this.isZoomed() ? 'move' : ''
         this.cb.onHover?.(rec ? rec.book : null)
         // Ratón quieto un instante sobre un lomo: se saca el libro. Pasando de uno a otro, sale antes.
         if (rec !== this.peekRec) {
@@ -1408,6 +1490,7 @@ export class Stage {
     if (this.peekRec) this.setPeek(null, { instant: e.pointerType === 'mouse' || rec !== this.peekRec })
     clearTimeout(this.peekTimer)
     this.downAt = { x: e.clientX, y: e.clientY }
+    this.showcaseDown = rec ? null : this.pickShowcase()
     if (!rec) {
       // Fondo: estando cerca, arrastrar desplaza la vista
       if (this.isZoomed()) {
@@ -1452,6 +1535,12 @@ export class Stage {
       this.setPointer(e)
       const rec = this.pick()
       if (rec && rec === press.rec) this.cb.onSelect?.(rec.book)
+    } else if (this.showcaseDown) {
+      // Un favorito de la vitrina: abre su panel como un lomo
+      this.setPointer(e)
+      const book = this.pickShowcase()
+      if (book && book.id === this.showcaseDown.id) this.cb.onSelect?.(book)
+      this.showcaseDown = null
     }
     this.detectDoubleTap(e)
   }
