@@ -9,6 +9,8 @@ import BookSpine3D from './BookSpine3D.vue'
 const props = defineProps({
   bookcase: { type: Object, required: true },
   readonly: { type: Boolean, default: false },
+  // Dentro de una fila de módulos (WallCases): la fila se encarga de centrar y escalar
+  inRow: { type: Boolean, default: false },
 })
 const emit = defineEmits(['add', 'select', 'move'])
 
@@ -19,7 +21,7 @@ const INNER_WIDTH = 600 // ancho útil de la balda (px)
 // En pantallas estrechas el mueble no se encoge (los libros se apelotonarían): se ve "desde más lejos"
 const caseScale = ref(1)
 // (0.8 y no 1: al estar delante de la pared, la perspectiva lo agranda un poco)
-function fit() { caseScale.value = Math.min(1, (window.innerWidth * 0.8) / CASE_WIDTH) }
+function fit() { caseScale.value = props.inRow ? 1 : Math.min(1, (window.innerWidth * 0.8) / CASE_WIDTH) }
 onMounted(() => { fit(); window.addEventListener('resize', fit, { passive: true }) })
 onBeforeUnmount(() => window.removeEventListener('resize', fit))
 
@@ -42,7 +44,7 @@ function leanFor(shelf, index) {
 </script>
 
 <template>
-  <div class="case3d" :style="{ '--case-scale': caseScale }">
+  <div class="case3d" :class="{ 'in-row': inRow }" :style="{ '--case-scale': caseScale }">
     <div class="wall-shadow" aria-hidden="true" />
     <div class="floor-shadow" aria-hidden="true" />
     <div class="crown" aria-hidden="true"><span class="crown-top" /></div>
@@ -95,6 +97,8 @@ function leanFor(shelf, index) {
   /* El marco está delante de los libros: que no se quede con los clics */
   pointer-events: none;
 }
+
+.case3d.in-row { align-self: auto; margin-left: 0; }
 
 /* Sombra que el mueble proyecta en la pared, alejándose de la luz */
 .wall-shadow {

@@ -11,6 +11,7 @@ const props = defineProps({
   styleName: { type: String, required: true },
   decor: { type: Array, default: () => [] },
   selectedId: { type: Number, default: null },
+  favorites: { type: Array, default: () => [] }, // para la vitrina
   readonly: { type: Boolean, default: false },
   fullHeight: { type: Boolean, default: false },
 })
@@ -79,7 +80,7 @@ onMounted(async () => {
       onZoom: (z) => { zoomed.value = z },
     })
     if (import.meta.env.DEV) window.__stage3d = stage.value // para depurar desde la consola
-    stage.value.setData(props.room, props.pile)
+    stage.value.setData(props.room, props.pile, props.favorites)
     await stage.value.setStyle(props.styleName, props.decor)
     stage.value.setSelected(props.selectedId)
   } catch (error) {
@@ -100,7 +101,7 @@ onBeforeUnmount(() => {
 })
 
 watch(() => [props.styleName, props.decor], () => stage.value?.setStyle(props.styleName, props.decor), { deep: true })
-watch(() => [props.room, props.pile], () => stage.value?.setData(props.room, props.pile))
+watch(() => [props.room, props.pile, props.favorites], () => stage.value?.setData(props.room, props.pile, props.favorites))
 watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
 </script>
 

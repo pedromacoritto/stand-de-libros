@@ -10,13 +10,16 @@ class WallSerializer
 
   def room
     shelves = @room.shelves.includes(user_books: [ :book, { spine_photo_attachment: :blob } ])
+    progression = @room.user.progression_state
 
     {
       id: @room.id, name: @room.name, style: @room.style, scene_version: @room.user.scene_version,
-      public: @room.public, decor: @room.decor, share_token: (@room.share_token unless @public),
+      public: @room.public, share_token: (@room.share_token unless @public),
+      # La decoración bloqueada (p. ej. al pasar de modo libre a niveles) se guarda pero no se muestra
+      decor: @room.decor.select { |d| progression.decor_allowed?(d) },
       bookcases: @room.bookcases.map do |bookcase|
         {
-          id: bookcase.id,
+          id: bookcase.id, tier: bookcase.tier,
           shelves: shelves.select { |s| s.bookcase_id == bookcase.id }.map do |shelf|
             { id: shelf.id, books: shelf.user_books.map { |ub| user_book(ub) } }
           end

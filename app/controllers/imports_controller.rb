@@ -9,6 +9,7 @@ class ImportsController < InertiaController
     end
 
     result = GoodreadsImport.new(Current.user, file).call
+    track_progress!
     message = "Importados #{result.imported} libros a la pila del suelo."
     message += " #{result.skipped} ya estaban o venían vacíos." if result.skipped.positive?
     message += " #{result.errors} no se pudieron importar." if result.errors.positive?

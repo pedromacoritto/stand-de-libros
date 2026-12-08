@@ -2,7 +2,7 @@
 import { ref, computed, watch, defineAsyncComponent } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import AppLayout from '../../components/AppLayout.vue'
-import Bookcase from '../../components/Bookcase.vue'
+import WallCases from '../../components/wall/WallCases.vue'
 import BookSearch from '../../components/BookSearch.vue'
 import BookPanel from '../../components/BookPanel.vue'
 import BookPile from '../../components/BookPile.vue'
@@ -10,7 +10,6 @@ import WallBar from '../../components/WallBar.vue'
 import BookPeek from '../../components/peek/BookPeek.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
-import Bookcase3D from '../../components/real/Bookcase3D.vue'
 import { webglAvailable } from '../../components/three/webgl.js'
 
 // Three.js y la escena 3D van en un archivo aparte: solo se descargan si se elige la versión 3D
@@ -21,6 +20,7 @@ const props = defineProps({
   room: { type: Object, required: true },
   rooms: { type: Array, required: true },
   pile: { type: Array, required: true },
+  progression: { type: Object, default: () => ({ mode: 'libre', decor_locks: {}, style_locks: {} }) },
 })
 
 const versions = [
@@ -65,7 +65,7 @@ function setDecor(items) {
 }
 
 function chooseStyle(s) {
-  if (s === style.value) return
+  if (s === style.value || props.progression.style_locks?.[s]) return
   style.value = s
   router.patch(`/rooms/${props.room.id}`, { style: s }, { preserveScroll: true, preserveState: true })
 }
@@ -76,6 +76,8 @@ const shelfBooks = computed(() => wall.value.bookcases.flatMap((bc) => bc.shelve
 const allBooks = computed(() => [...shelfBooks.value, ...pileState.value.books])
 const selected = computed(() => allBooks.value.find((b) => b.id === selectedId.value) || null)
 const isEmpty = computed(() => shelfBooks.value.length === 0)
+// Vitrina: los favoritos de toda la colección (también los de la pila), los mejor puntuados primero
+const favorites = computed(() => allBooks.value.filter((b) => b.favorite).sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 6))
 
 function move({ id, shelfId, position }) {
   router.patch(`/user_books/${id}/move`, { shelf_id: shelfId, position }, {
@@ -90,11 +92,11 @@ function move({ id, shelfId, position }) {
   <AppLayout>
     <component
       :is="is3d ? Room3D : realistic ? RoomScene3D : RoomScene" :style-name="style" :decor="decor"
-      v-bind="is3d ? { room: wall, pile: pileState, selectedId } : {}"
+      v-bind="is3d ? { room: wall, pile: pileState, selectedId, favorites } : {}"
       v-on="is3d ? { select: (b) => (selectedId = b.id), move, add: (s) => (addingTo = s), unsupported: () => (noWebgl = true) } : {}"
     >
       <template #overlay>
-        <WallBar :rooms="rooms" :room="room" :decor="decor" :is3d="is3d" @decor="setDecor" />
+        <WallBar :rooms="rooms" :room="room" :decor="decor" :is3d="is3d" :progression="progression" @decor="setDecor" />
         <div class="pickers">
           <div class="version-picker" role="radiogroup" aria-label="Versión visual">
             <button
@@ -105,7 +107,9 @@ function move({ id, shelfId, position }) {
           <label class="style-picker">
             <span>Estilo</span>
             <select :value="style" aria-label="Estilo de la habitación" @change="chooseStyle($event.target.value)">
-              <option v-for="s in styles" :key="s" :value="s">{{ labels[s] || s }}</option>
+              <option v-for="s in styles" :key="s" :value="s" :disabled="!!progression.style_locks?.[s]">
+                {{ labels[s] || s }}{{ progression.style_locks?.[s] ? ` · nivel ${progression.style_locks[s]}` : '' }}
+              </option>
             </select>
           </label>
         </div>
@@ -117,13 +121,11 @@ function move({ id, shelfId, position }) {
         <BookPile v-if="!is3d" :pile="pileState" :realistic="realistic" @select="selectedId = $event.id" @move="move" />
       </template>
 
-      <template v-if="!is3d">
-        <component
-          :is="realistic ? Bookcase3D : Bookcase"
-          v-for="bookcase in wall.bookcases" :key="bookcase.id" :bookcase="bookcase"
-          @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
-        />
-      </template>
+      <WallCases
+        v-if="!is3d" :bookcases="wall.bookcases" :realistic="realistic" :decor="decor" :favorites="favorites"
+        :reserve="realistic ? 300 : 230"
+        @add="addingTo = $event" @select="selectedId = $event.id" @move="move"
+      />
     </component>
 
     <BookPeek v-if="!is3d" />

@@ -10,9 +10,17 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_150000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "achievements", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "key", null: false
+    t.datetime "unlocked_at", null: false
+    t.index ["user_id", "key"], name: "index_achievements_on_user_id_and_key", unique: true
+    t.index ["user_id"], name: "index_achievements_on_user_id"
+  end
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -48,6 +56,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_150000) do
     t.integer "shelves_count", default: 4, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "tier", default: 0, null: false
     t.index ["room_id"], name: "index_bookcases_on_room_id"
   end
 
@@ -66,8 +75,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_150000) do
     t.datetime "updated_at", null: false
     t.string "publisher"
     t.jsonb "spine_design"
+    t.string "genres", default: [], null: false, array: true
     t.index ["isbn13"], name: "index_books_on_isbn13", unique: true, where: "(isbn13 IS NOT NULL)"
     t.index ["source", "external_id"], name: "index_books_on_source_and_external_id", unique: true
+  end
+
+  create_table "reading_days", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.date "day", null: false
+    t.index ["user_id", "day"], name: "index_reading_days_on_user_id_and_day", unique: true
   end
 
   create_table "reading_goals", force: :cascade do |t|
@@ -138,12 +154,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_150000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "scene_version", default: "realista", null: false
+    t.string "progression", default: "niveles", null: false
+    t.integer "level", default: 1, null: false
+    t.integer "xp", default: 0, null: false
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
+  add_foreign_key "achievements", "users"
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "bookcases", "rooms"
+  add_foreign_key "reading_days", "users"
   add_foreign_key "reading_goals", "users"
   add_foreign_key "rooms", "users"
   add_foreign_key "sessions", "users"

@@ -1,10 +1,9 @@
 <script setup>
 import { ref, computed, defineAsyncComponent } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
-import Bookcase from '../../components/Bookcase.vue'
+import WallCases from '../../components/wall/WallCases.vue'
 import RoomScene from '../../components/RoomScene.vue'
 import RoomScene3D from '../../components/real/RoomScene3D.vue'
-import Bookcase3D from '../../components/real/Bookcase3D.vue'
 import BookPeek from '../../components/peek/BookPeek.vue'
 import { webglAvailable } from '../../components/three/webgl.js'
 
@@ -16,6 +15,7 @@ const realistic = computed(() => props.room.scene_version !== 'ilustrada')
 const noWebgl = ref(props.room.scene_version === '3d' && typeof document !== 'undefined' && !webglAvailable())
 const is3d = computed(() => props.room.scene_version === '3d' && !noWebgl.value)
 const emptyPile = { books: [] }
+const favorites = computed(() => props.room.bookcases.flatMap((bc) => bc.shelves.flatMap((s) => s.books)).filter((b) => b.favorite).slice(0, 6))
 
 const statusLabels = { por_leer: 'Por leer', leyendo: 'Leyendo', leido: 'Leído', abandonado: 'Abandonado' }
 const selected = ref(null)
@@ -25,7 +25,7 @@ const selected = ref(null)
   <Head :title="room.name" />
   <component
     :is="is3d ? Room3D : realistic ? RoomScene3D : RoomScene" :style-name="room.style" :decor="room.decor || []" full-height
-    v-bind="is3d ? { room, pile: emptyPile, readonly: true, selectedId: selected?.id ?? null } : {}"
+    v-bind="is3d ? { room, pile: emptyPile, readonly: true, selectedId: selected?.id ?? null, favorites } : {}"
     v-on="is3d ? { select: (b) => (selected = b), unsupported: () => (noWebgl = true) } : {}"
   >
     <template #overlay>
@@ -45,12 +45,10 @@ const selected = ref(null)
         </div>
       </div>
     </template>
-    <template v-if="!is3d">
-      <component
-        :is="realistic ? Bookcase3D : Bookcase"
-        v-for="bookcase in room.bookcases" :key="bookcase.id" :bookcase="bookcase" readonly @select="selected = $event"
-      />
-    </template>
+    <WallCases
+      v-if="!is3d" :bookcases="room.bookcases" :realistic="realistic" :decor="room.decor || []" :favorites="favorites"
+      readonly :reserve="realistic ? 220 : 160" @select="selected = $event"
+    />
 
   </component>
   <BookPeek v-if="!is3d" readonly />

@@ -1,6 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 import { Link, usePage } from '@inertiajs/vue3'
+import LevelBadge from './progress/LevelBadge.vue'
+import Celebration from './progress/Celebration.vue'
 
 const page = usePage()
 const user = computed(() => page.props.current_user)
@@ -14,6 +16,8 @@ const flash = computed(() => page.props.flash || {})
       <nav v-if="user" class="topbar-nav">
         <Link href="/" class="nav-link" :class="{ current: page.component.startsWith('home') }">Mi pared</Link>
         <Link href="/stats" class="nav-link" :class="{ current: page.component.startsWith('stats') }">Estadísticas</Link>
+        <Link href="/progreso" class="nav-link" :class="{ current: page.component.startsWith('progress') }">Mi progreso</Link>
+        <LevelBadge v-if="page.props.progress" :progress="page.props.progress" />
         <span class="muted">{{ user.email_address }}</span>
         <Link href="/session" method="delete" as="button" class="link-button">Salir</Link>
       </nav>
@@ -25,6 +29,7 @@ const flash = computed(() => page.props.flash || {})
     <main>
       <slot />
     </main>
+    <Celebration :celebration="flash.celebration" />
   </div>
 </template>
 
