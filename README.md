@@ -54,11 +54,18 @@ Con el ratón quieto un instante sobre un lomo (unos 0,4 s), el libro sale de la
 - Cada balda admite ~1.080 mm de lomos (`Shelf::CAPACITY_MM`): lo que no cabe va a la pila del suelo.
 - Géneros de cada libro en `books.genres` (`Genres`, a partir de las categorías de Google Books, los temas de Open Library o las estanterías de Goodreads).
 
+## Iluminación horneada (vista 3D)
+
+- `three/bake.js` (`LightBaker`): calcula en la GPU del navegador cuánta luz de la habitación llega a cada punto de la pared, el suelo y los muebles (oclusión ambiental desde ~160 direcciones; 72 en móvil) y la guarda en un atlas (`aoMap`, 2048 px; 1024 en móvil). Cada pieza recibe un segundo juego de UV (`uv1`) desplegado automáticamente.
+- Se hornea sola al cambiar de estilo, módulos, altillo o decoración (y cuando llega un modelo 3D), en varios fotogramas. Los libros no entran: se mueven sin rehornear.
+- Si el navegador no puede (sin WebGL 2), se quedan las sombras falsas de `three/joinery.js`. En desarrollo: `__stage3d.setBakedLighting(false)` para comparar y `__stage3d.bakeInfo` para ver tiempos.
+- Fuerza por estilo opcional con `bake` en `three/styles.js` (1 por defecto).
+
 ## Pendiente
 
 - Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
-- Iluminación horneada de verdad en la vista 3D (mapas de luz calculados por estilo). Por ahora la oclusión va "horneada" a mano con planos de sombra suave (suelo, pared y fondo de cada hueco, en `three/joinery.js`).
+- Rebote de color en la iluminación horneada (que la madera tiña un poco la pared y el suelo cercanos).
 
 ## Búsqueda de libros
 
