@@ -45,12 +45,20 @@ Con el ratón quieto un instante sobre un lomo (unos 0,4 s), el libro sale de la
 - Vista 3D: dentro del motor (`three/stage.js`, "ver la tapa"). El libro viaja hacia la cámara por su línea de visión, la tapa se pinta en un plano con la portada y el enfoque pasa del mueble al libro.
 - La portada se sirve desde `/books/:id/cover` (`CoverFetcher`, solo desde Google Books y Open Library), porque WebGL no puede usar imágenes de otro dominio sin CORS. Sin portada se dibuja una con los colores del lomo.
 
+### Niveles de lectura
+
+- `app/services/progression.rb`: tabla de niveles (XP necesaria y lo que desbloquea), logros y cálculo de XP. El nivel guardado en `users.level` nunca baja y los logros (`achievements`) no se pierden.
+- XP: 10 por libro terminado (+1 cada 100 páginas, hasta +10), 3 por libro empezado, 1 por día de lectura (`reading_days`) y lo que dé cada logro.
+- `users.progression`: `niveles` (por defecto para cuentas nuevas) o `libre` (todo desbloqueado; las cuentas que ya existían pasan a libre para que su pared no cambie). Se cambia en «Mi progreso».
+- La pared crece sola al subir de nivel (`Room#build_structure!`): baldas, módulos y altillo (`bookcases.tier = 1`). Nunca se borran libros; al pasar a modo niveles solo se recogen módulos y baldas vacíos.
+- Cada balda admite ~1.080 mm de lomos (`Shelf::CAPACITY_MM`): lo que no cabe va a la pila del suelo.
+- Géneros de cada libro en `books.genres` (`Genres`, a partir de las categorías de Google Books, los temas de Open Library o las estanterías de Goodreads).
+
 ## Pendiente
 
 - Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
 - Iluminación horneada de verdad en la vista 3D (mapas de luz calculados por estilo). Por ahora la oclusión va "horneada" a mano con planos de sombra suave (suelo, pared y fondo de cada hueco, en `three/joinery.js`).
-- **Progresión por niveles de lectura.** Se empieza con un solo estante y, al terminar libros o cumplir metas (reto anual, rachas, géneros o autores nuevos), se desbloquean más baldas, módulos, paredes enteras, decoración, la escalera corrediza y hasta un altillo o segundo piso con escalera. Cada hito puede abrir una zona especial (vitrina de favoritos, rincón de lectura). Ideas para que no frustre: modo libre opcional para quien quiera todo desde el principio, recompensas solo cosméticas y nunca impedir guardar un libro (lo que no cabe va a la pila del suelo).
 
 ## Búsqueda de libros
 

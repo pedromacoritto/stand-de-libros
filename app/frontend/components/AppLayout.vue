@@ -16,7 +16,7 @@ const flash = computed(() => page.props.flash || {})
       <nav v-if="user" class="topbar-nav">
         <Link href="/" class="nav-link" :class="{ current: page.component.startsWith('home') }">Mi pared</Link>
         <Link href="/stats" class="nav-link" :class="{ current: page.component.startsWith('stats') }">Estadísticas</Link>
-        <Link href="/progreso" class="nav-link" :class="{ current: page.component.startsWith('progress') }">Mi progreso</Link>
+        <Link href="/progreso" class="nav-link nav-progress" :class="{ current: page.component.startsWith('progress') }">Mi progreso</Link>
         <LevelBadge v-if="page.props.progress" :progress="page.props.progress" />
         <span class="muted">{{ user.email_address }}</span>
         <Link href="/session" method="delete" as="button" class="link-button">Salir</Link>
@@ -44,6 +44,11 @@ const flash = computed(() => page.props.flash || {})
 .nav-link.current { border-color: #2f6f6a; }
 .muted { color: #6b665e; font-size: 0.9rem; }
 .link-button { background: none; border: 0; cursor: pointer; font: inherit; text-decoration: underline; }
+/* En el móvil la insignia de nivel ya lleva a «Mi progreso» */
+@media (max-width: 700px) {
+  .topbar-nav { gap: .6rem; }
+  .topbar-nav .muted, .nav-progress { display: none; }
+}
 .flash { margin: 0; padding: 0.6rem 1.25rem; font-size: 0.95rem; }
 .flash-notice { background: #e3f1ea; color: #1d5b3d; }
 .flash-alert { background: #fbe7e4; color: #8a2a1c; }

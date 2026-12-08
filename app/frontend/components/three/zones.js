@@ -16,8 +16,8 @@ const owned = (mat) => { mat.userData.owned = true; return mat }
 export const LOFT = {
   gap: 0.24, // aire entre lo alto de los muebles de abajo y el suelo del altillo
   deck: 0.09, // grueso del suelo del altillo
-  walk: 0.62, // pasillo delante de los muebles de arriba
-  rail: 0.78, // alto de la barandilla
+  walk: 0.48, // pasillo delante de los muebles de arriba
+  rail: 0.46, // alto de la barandilla (baja: desde abajo taparía los libros del altillo)
 }
 
 // Suelo del altillo, pilares, barandilla de cristal y escalera de caracol.
@@ -48,20 +48,13 @@ export function buildLoft({ span, y, depth, side, woodMat, metalMat, styleName }
     g.add(p)
   }
 
-  // Barandilla: cristal (deja ver los libros de arriba) con pasamanos y zócalo
-  const glass = owned(new THREE.MeshPhysicalMaterial({
-    color: 0xdfeff2, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide,
-  }))
-  const pane = mesh(new THREE.PlaneGeometry(w - 0.04, LOFT.rail - 0.06), glass, false)
-  pane.position.set((left + right) / 2, top + 0.04 + (LOFT.rail - 0.06) / 2, front - 0.03)
-  pane.renderOrder = 2
-  g.add(pane)
+  // Barandilla baja de balaustres finos con pasamanos (un cristal, visto desde abajo, velaba los libros)
   const hand = mesh(woodBox(w, 0.045, 0.07, false, 0.01), railMat)
   hand.position.set((left + right) / 2, top + LOFT.rail, front - 0.03)
   g.add(hand)
-  const n = Math.max(2, Math.round(w / 0.9))
+  const n = Math.max(4, Math.round(w / 0.16))
   for (let i = 0; i <= n; i++) {
-    const b = mesh(woodBox(0.035, LOFT.rail, 0.035, true, 0.003), railMat)
+    const b = mesh(woodBox(0.022, LOFT.rail, 0.022, true, 0.002), railMat)
     b.position.set(left + 0.02 + (i * (w - 0.04)) / n, top + LOFT.rail / 2, front - 0.03)
     g.add(b)
   }
