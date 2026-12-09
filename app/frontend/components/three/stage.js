@@ -7,6 +7,7 @@ import { SpineAtlas, buildBook, bookDims, sharedBookMaterials, drawCover } from 
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
 import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments, mergeByMaterial } from './library.js'
 import { LOFT, SHOWCASE, buildLoft, buildShowcase, buildLadderRail } from './zones.js'
+import { LightBaker } from './bake.js'
 import { woodBox, meterUV, moulding, PROFILES, shadowTextures, shadowMaterial, shadowPlane } from './joinery.js'
 import woodNormalUrl from '../../assets/textures/real/wood-h-nor.webp'
 import { loadModel, heightOf, disposeModels } from './models.js'
@@ -62,6 +63,9 @@ const _v = new THREE.Vector3()
 const _m = new THREE.Matrix4()
 const _dir = new THREE.Vector3()
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
+const BAKED_ENV_BOOST = 1.2
+// Fondo del suelo: en vertical (móvil) con varios módulos la cámara se aleja y con 7 m se veía el vacío
+const FLOOR_D = 14
 const X_AXIS = new THREE.Vector3(1, 0, 0)
 
 export class Stage {
@@ -114,6 +118,9 @@ export class Stage {
     this.woodMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 })
     this.backMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 })
     this.metalMat = new THREE.MeshStandardMaterial({ color: 0x1f1f1f, roughness: 0.4, metalness: 0.85 })
+
+    // Iluminación horneada (oclusión de la luz de la habitación), se rehace al cambiar la escena
+    this.baker = new LightBaker(this.renderer, { quality })
 
     this.buildLights()
     this.bindEvents()
@@ -280,36 +287,43 @@ export class Stage {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(wallW, wallH), wallMat)
     wall.position.set(0, wallH / 2, 0)
     wall.receiveShadow = true
+    wall.userData.bake = 'shell' // recibe la oclusión, pero no tapa (es un plano analítico)
+    wall.userData.bakeDensity = 0.5
 
     // Suelo de madera barnizada: una capa de laca refleja la luz de la habitación
     const floorMat = new THREE.MeshPhysicalMaterial({ clearcoat: s.floor.clearcoat ?? 0.25, clearcoatRoughness: 0.4 })
     const floorScan = s.scan?.floor && scanSet(s.scan.floor)
     if (s.floor.kind === 'herringbone') {
       // Espiga: textura de 0,85 m (script/textura_espiga.py)
-      const t = this.tex(herringboneUrl, { repeat: [14 / 0.85, 7 / 0.85] })
+      const t = this.tex(herringboneUrl, { repeat: [14 / 0.85, FLOOR_D / 0.85] })
       Object.assign(floorMat, { map: t, bumpMap: t, bumpScale: 1.2, roughness: s.floor.roughness })
       floorMat.color.set(s.floor.color).multiplyScalar(2)
     } else if (floorScan) {
-      this.applyScan(floorMat, floorScan, [14, 7], { color: s.floor.color, roughness: s.floor.roughness + 0.2 })
+      this.applyScan(floorMat, floorScan, [14, FLOOR_D], { color: s.floor.color, roughness: s.floor.roughness + 0.2 })
     } else {
-      const floorT = this.tex(floorUrl, { repeat: [14 / 1.1, 7 / 1.1] })
+      const floorT = this.tex(floorUrl, { repeat: [14 / 1.1, FLOOR_D / 1.1] })
       Object.assign(floorMat, { map: floorT, bumpMap: floorT, bumpScale: 1, roughness: s.floor.roughness })
       floorMat.color.set(s.floor.color).multiplyScalar(2)
     }
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), floorMat)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, FLOOR_D), floorMat)
     floor.rotation.x = -Math.PI / 2
-    floor.position.set(0, 0, 3.5)
+    floor.position.set(0, 0, FLOOR_D / 2)
     floor.receiveShadow = true
+    floor.userData.bake = 'shell'
+    floor.userData.bakeDensity = 0.3
 
     const baseMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseboard), roughness: 0.5 })
     const base = new THREE.Mesh(new THREE.BoxGeometry(wallW, 0.09, 0.016), baseMat)
     base.position.set(0, 0.045, 0.008)
     base.castShadow = base.receiveShadow = true
+    base.userData.bakeDensity = 0.5
 
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 1 }))
     ceiling.rotation.x = Math.PI / 2
     ceiling.position.set(0, wallH, 3.5)
+    ceiling.userData.noBake = true
     this.roomGroup.add(wall, floor, base, ceiling)
+    this.scheduleBake()
   }
 
   wallpaperTexture(color) {
@@ -334,6 +348,102 @@ export class Stage {
       t.anisotropy = 8
       return t
     })
+  }
+
+  // ------------------------------------------------------------------ iluminación horneada
+  // Se hornea un poco después del último cambio (estilo, módulos, decoración, un modelo que llega)
+  scheduleBake() {
+    if (!this.baker?.supported || this.disposed) return
+    clearTimeout(this.bakeTimer)
+    this.baker.cancel()
+    this.baking = true
+    this.bakeTimer = setTimeout(() => this.runBake(), 300)
+  }
+
+  async runBake() {
+    if (!this.style || this.disposed) return
+    const receivers = []
+    const occluders = []
+    const mats = new Set()
+    const bounds = new THREE.Box3()
+    const box = new THREE.Box3()
+    const geoUse = new Map()
+    const visit = (o) => {
+      if (!o.visible || o.userData.noBake || o.isLight) return
+      if (o.isMesh && o.geometry?.attributes.position && !o.userData.decal) {
+        const mat = o.material
+        const solid = (m) => m.visible && !m.transparent && !(m.alphaTest > 0) && m.colorWrite !== false
+        const isOcc = o.userData.bake !== 'shell' && [].concat(mat).every(solid)
+        const isRecv = !Array.isArray(mat) && mat.isMeshStandardMaterial && solid(mat) &&
+          o.userData.shared !== true && !o.userData.book && !o.isInstancedMesh && !o.isSkinnedMesh
+        geoUse.set(o.geometry, (geoUse.get(o.geometry) || 0) + 1)
+        if (isOcc) {
+          occluders.push(o)
+          bounds.union(box.setFromObject(o))
+        }
+        if (isRecv) {
+          receivers.push(o)
+          mats.add(mat)
+        }
+      }
+      for (const c of o.children) visit(c)
+    }
+    ;[this.roomGroup, this.caseGroup, this.decorGroup].forEach((g) => { g.updateMatrixWorld(true); visit(g) })
+    if (bounds.isEmpty()) return
+    bounds.expandByScalar(0.3)
+    // Una geometría compartida por varias mallas: cada receptora se queda con su copia (su uv1 es suya)
+    const seen = new Set()
+    for (const m of receivers) {
+      if (seen.has(m.geometry) || geoUse.get(m.geometry) > 1) {
+        m.geometry = m.geometry.clone()
+      }
+      seen.add(m.geometry)
+    }
+    const sunSide = this.style.sun === 'left' ? -1 : 1
+    let tex
+    try {
+      tex = await this.baker.bake({
+        receivers, occluders, bounds,
+        room: { floorY: 0, wallZ: 0, keyDir: new THREE.Vector3(sunSide * 0.6, 0.7, 1) },
+      })
+    } catch (error) {
+      console.warn('No se pudo hornear la iluminación', error)
+      this.baking = false
+      return
+    }
+    if (!tex || this.disposed) return
+    const strength = this.style.bake ?? 1
+    for (const mat of mats) {
+      const fresh = !mat.aoMap
+      mat.aoMap = tex
+      mat.aoMapIntensity = strength
+      if (fresh) mat.needsUpdate = true
+    }
+    // Copias de materiales que aún apuntan al atlas anterior (ya liberado): al nuevo (sin uv1 lee el blanco)
+    this.scene.traverse((o) => {
+      for (const m of [].concat(o.material || [])) if (m.aoMap?.userData.rt && m.aoMap !== tex) m.aoMap = tex
+    })
+    // Las sombras falsas (planos) ya no hacen falta: ahora la oclusión es la de verdad
+    this.caseGroup.traverse((o) => { if (o.userData.decal) o.visible = false })
+    this.baked = true
+    this.baking = false
+    // Con los rincones ya apagados, la luz de la habitación puede subir un poco en lo abierto
+    this.scene.environmentIntensity = (this.style.envIntensity ?? 0.45) * BAKED_ENV_BOOST
+    this.bakeInfo = this.baker.info
+    if (import.meta.env.DEV) console.log('[bake]', JSON.stringify(this.bakeInfo))
+    this.invalidate()
+  }
+
+  // Para comparar (desde la consola en desarrollo): con o sin la iluminación horneada
+  setBakedLighting(on) {
+    const tex = this.baker?.texture
+    if (!tex) return
+    this.scene.traverse((o) => {
+      if (o.userData.decal) o.visible = !on
+      for (const m of [].concat(o.material || [])) if (m.aoMap === tex) m.aoMapIntensity = on ? this.style.bake ?? 1 : 0
+    })
+    this.scene.environmentIntensity = (this.style.envIntensity ?? 0.45) * (on ? BAKED_ENV_BOOST : 1)
+    this.invalidate()
   }
 
   // ------------------------------------------------------------------ luces
@@ -624,6 +734,7 @@ export class Stage {
       { key: PILE_KEY, books: this.pile.books, slot: this.pileSlot },
     ]
     this.renderer.shadowMap.needsUpdate = true
+    this.scheduleBake()
   }
 
   // Estilo empotrado («Señorial», library.js): un solo mueble de pared a pared, con escalera y objetos
@@ -657,7 +768,8 @@ export class Stage {
     this.caseGroup.add(floorShadow)
     for (const slot of this.shelfSlots) {
       const items = shelfOrnaments(slot.shelf.id, this.libMats)
-      items.forEach((o) => { o.object.visible = false; this.caseGroup.add(o.object) })
+      // Aparecen y desaparecen según los libros: no entran en el horneado
+      items.forEach((o) => { o.object.visible = false; o.object.userData.noBake = true; this.caseGroup.add(o.object) })
       this.ornaments.set(slot.key, items)
     }
   }
@@ -1009,6 +1121,7 @@ export class Stage {
         setup(obj, holder)
         holder.add(obj)
         this.invalidate(true)
+        this.scheduleBake()
       }).catch((error) => {
         console.warn(`No se pudo cargar el modelo ${name}`, error)
         if (fallback && build === this.decorBuild) { holder.add(fallback()); this.invalidate(true) }
@@ -1090,6 +1203,7 @@ export class Stage {
     }
     this.decorReach = reach
     this.renderer.shadowMap.needsUpdate = true
+    this.scheduleBake()
   }
 
   // Decoración del estilo empotrado: el mueble ocupa la pared, así que todo va delante o al lado.
@@ -1110,6 +1224,7 @@ export class Stage {
         setup(obj, holder)
         holder.add(obj)
         this.invalidate(true)
+        this.scheduleBake()
       }).catch((error) => console.warn(`No se pudo cargar el modelo ${name}`, error))
       return holder
     }
@@ -1160,6 +1275,7 @@ export class Stage {
     }
     this.decorReach = 0.3
     this.renderer.shadowMap.needsUpdate = true
+    this.scheduleBake()
   }
 
   // ------------------------------------------------------------------ cámara
@@ -1780,6 +1896,8 @@ export class Stage {
     Object.entries(this.handlers).forEach(([k, fn]) => this.canvas.removeEventListener(k, fn))
     window.removeEventListener('keydown', this.onKey)
     clearTimeout(this.peekTimer)
+    clearTimeout(this.bakeTimer)
+    this.baker.dispose()
     for (const rec of [...this.records.values()]) this.removeRecord(rec)
     this.atlas.dispose()
     this.coverTex.forEach((e) => e.tex.dispose())
