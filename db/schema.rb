@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_010000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -48,6 +48,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "book_notes", force: :cascade do |t|
+    t.bigint "user_book_id", null: false
+    t.integer "kind", default: 0, null: false
+    t.text "body", null: false
+    t.integer "page"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_book_id", "created_at"], name: "index_book_notes_on_user_book_id_and_created_at"
+    t.index ["user_book_id"], name: "index_book_notes_on_user_book_id"
   end
 
   create_table "bookcases", force: :cascade do |t|
@@ -96,6 +107,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
     t.index ["user_id"], name: "index_reading_goals_on_user_id"
   end
 
+  create_table "reading_logs", force: :cascade do |t|
+    t.bigint "user_book_id", null: false
+    t.date "day", null: false
+    t.integer "page"
+    t.integer "progress", null: false
+    t.integer "start_page"
+    t.integer "start_progress", default: 0, null: false
+    t.index ["user_book_id", "day"], name: "index_reading_logs_on_user_book_id_and_day", unique: true
+  end
+
   create_table "rooms", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "name", default: "Mi pared", null: false
@@ -140,6 +161,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
     t.datetime "updated_at", null: false
     t.date "started_at"
     t.date "finished_at"
+    t.integer "current_page"
+    t.integer "total_pages"
+    t.integer "book_notes_count", default: 0, null: false
     t.index ["book_id"], name: "index_user_books_on_book_id"
     t.index ["shelf_id", "position"], name: "index_user_books_on_shelf_id_and_position"
     t.index ["shelf_id"], name: "index_user_books_on_shelf_id"
@@ -163,9 +187,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_210000) do
   add_foreign_key "achievements", "users"
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "book_notes", "user_books", on_delete: :cascade
   add_foreign_key "bookcases", "rooms"
   add_foreign_key "reading_days", "users"
   add_foreign_key "reading_goals", "users"
+  add_foreign_key "reading_logs", "user_books", on_delete: :cascade
   add_foreign_key "rooms", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "shelves", "bookcases"

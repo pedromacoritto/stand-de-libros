@@ -62,9 +62,15 @@ Con el ratón quieto un instante sobre un lomo (unos 0,4 s), el libro sale de la
 - Fuerza por estilo opcional con `bake` en `three/styles.js` (1 por defecto).
 - Rebote de color: el atlas es RGB. Lo que tapa una dirección no cuenta como negro, sino como la luz que devuelve (su color medio y, si le da el sol, más). Así la madera tiñe la pared y el suelo cercanos, el suelo soleado ilumina el interior de las baldas y la pared tiñe el fondo del mueble. Los materiales que lo reciben llevan el define `BAKED_RGB` (parche de `aomap_fragment` en `bake.js`; el atlas guarda la mitad de la luz para poder pasar de 1). Ajustes opcionales por estilo: `bounce` (0,7) y `bleed` (saturación, 1,25).
 
+## Notas y progreso de lectura
+
+- En el panel del libro: página actual (o el deslizador), páginas de tu edición (`user_books.total_pages`, si no coinciden con las del catálogo) y botones +10/+25/+50. La página y el porcentaje se mantienen de acuerdo en `UserBook#sync_page_and_progress`; llegar a la última página lo marca como leído.
+- `reading_logs`: un registro por libro y día con dónde empezaste y acabaste. De ahí salen las barras de los últimos 14 días y el ritmo (`ReadingJournal`): páginas al día en los últimos 30 días y fecha estimada de fin (hace falta leer al menos dos días).
+- Apuntes (`book_notes`): notas y citas con página opcional. Van por JSON (`/user_books/:id/notes`, `/book_notes/:id`) para no recargar la pared al escribir. La nota general de antes queda como "Tu opinión". Logro nuevo: "Subrayador" (10 citas).
+- En el lomo, en las tres vistas: el marcapáginas asoma por donde vas (`readFraction` en `real/spine.js`) y una banderita adhesiva por apunte, hasta tres (`noteFlags`). La vista pública no muestra ni páginas ni apuntes.
+
 ## Pendiente
 
-- Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
 
 ## Búsqueda de libros

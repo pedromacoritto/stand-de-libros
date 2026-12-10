@@ -1,6 +1,9 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { router } from '@inertiajs/vue3'
+import ReadingProgress from './journal/ReadingProgress.vue'
+import BookNotes from './journal/BookNotes.vue'
+import { api } from './journal/api.js'
 
 const props = defineProps({ book: { type: Object, required: true } })
 const emit = defineEmits(['close'])
@@ -13,27 +16,41 @@ const statuses = [
 ]
 
 const note = ref(props.book.note || '')
-const progress = ref(props.book.progress)
 const errors = ref({})
-watch(() => props.book, (b) => { note.value = b.note || ''; progress.value = b.progress })
+watch(() => props.book, (b) => { note.value = b.note || '' })
 
 const author = computed(() => (props.book.authors || []).join(', '))
-const pagesRead = computed(() => props.book.pages ? Math.round(props.book.pages * progress.value / 100) : null)
 
-function save(changes) {
+// Diario del libro (apuntes, historial y ritmo): se pide aparte para no cargarlo en toda la pared
+const journal = ref(null)
+let journalFor = null
+async function loadJournal() {
+  const id = props.book.id
+  journalFor = id
+  try {
+    const data = await api('GET', `/user_books/${id}/notes`)
+    if (journalFor === id) journal.value = data
+  } catch { /* el panel sigue funcionando sin el diario */ }
+}
+onMounted(loadJournal)
+watch(() => props.book.id, () => { journal.value = null; loadJournal() })
+
+function save(changes, { reloadJournal = false } = {}) {
   router.patch(`/user_books/${props.book.id}`, changes, {
     preserveScroll: true, preserveState: true,
     onError: (e) => { errors.value = e },
-    onSuccess: () => { errors.value = {} },
+    onSuccess: () => { errors.value = {}; if (reloadJournal) loadJournal() },
   })
 }
+const saveReading = (changes) => save(changes, { reloadJournal: true })
 
-function setStatus(value) {
-  const changes = { status: value }
-  if (value === 'leyendo' && props.book.progress === 0) changes.progress = 1
-  save(changes)
+// Al crear o borrar apuntes cambian las pestañas del lomo (y puede llegar un logro)
+function notesChanged() {
+  loadJournal()
+  router.reload({ preserveScroll: true })
 }
-const saveProgress = () => save({ progress: Number(progress.value), status: progress.value >= 100 ? 'leido' : 'leyendo' })
+
+const setStatus = (value) => save({ status: value }, { reloadJournal: true })
 const toggleFavorite = () => save({ favorite: !props.book.favorite })
 const setRating = (n) => save({ rating: props.book.rating === n ? null : n })
 const saveNote = () => { if (note.value !== (props.book.note || '')) save({ note: note.value }) }
@@ -84,8 +101,15 @@ function remove() {
     </section>
 
     <section v-if="book.status === 'leyendo' || book.status === 'abandonado'">
-      <h3>Progreso: {{ progress }}%<span v-if="pagesRead !== null" class="muted"> · página {{ pagesRead }} de {{ book.pages }}</span></h3>
-      <input v-model.number="progress" type="range" min="0" max="100" step="1" aria-label="Progreso de lectura" @change="saveProgress" />
+      <h3>Progreso</h3>
+      <ReadingProgress :book="book" :journal="journal" @save="saveReading" />
+      <p v-if="errors.current_page || errors.total_pages" class="error">{{ errors.current_page || errors.total_pages }}</p>
+    </section>
+    <p v-else-if="book.status === 'leido' && book.pages_total" class="muted read-line">Leído: {{ book.pages_total }} páginas.</p>
+
+    <section>
+      <h3>Apuntes</h3>
+      <BookNotes :book="book" :notes="journal?.notes || []" @changed="notesChanged" />
     </section>
 
     <section>
@@ -99,8 +123,8 @@ function remove() {
     </section>
 
     <section>
-      <h3>Nota</h3>
-      <textarea v-model="note" rows="4" maxlength="5000" placeholder="Qué te pareció, citas, dónde lo compraste…" @blur="saveNote" />
+      <h3>Tu opinión</h3>
+      <textarea v-model="note" rows="3" maxlength="5000" placeholder="Qué te pareció, a quién se lo recomendarías, dónde lo compraste…" @blur="saveNote" />
       <p v-if="errors.note" class="error">{{ errors.note }}</p>
     </section>
 
@@ -144,7 +168,7 @@ h3 { margin: 0 0 .5rem; font-size: .85rem; text-transform: uppercase; letter-spa
 .statuses { display: flex; flex-wrap: wrap; gap: .4rem; }
 .statuses button { border: 1px solid #d6d0c6; background: #fff; border-radius: 999px; padding: .35rem .8rem; cursor: pointer; }
 .statuses button.active { background: #2f6f6a; border-color: #2f6f6a; color: #fff; }
-input[type=range] { width: 100%; accent-color: #2f6f6a; }
+h3 + .muted, .read-line { margin: -.4rem 0 0; }
 .stars button { border: 0; background: none; font-size: 1.5rem; color: #d6d0c6; cursor: pointer; padding: 0 .1rem; }
 .stars button.on { color: #c9a227; }
 textarea { width: 100%; padding: .6rem; border: 1px solid #d6d0c6; border-radius: 8px; font: inherit; resize: vertical; }

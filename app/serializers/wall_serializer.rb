@@ -40,7 +40,12 @@ class WallSerializer
         progress: user_book.progress, favorite: user_book.favorite, rating: user_book.rating,
         spine_photo_url: spine_photo_url(user_book)
       )
-      @public ? props : props.merge(note: user_book.note)
+      return props if @public
+
+      props.merge(
+        note: user_book.note, current_page: user_book.current_page, total_pages: user_book.total_pages,
+        pages_total: user_book.pages_total, notes_count: user_book.book_notes_count
+      )
     end
 
     def spine_photo_url(user_book)

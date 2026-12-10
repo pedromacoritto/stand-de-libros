@@ -24,10 +24,10 @@ class UserBooksController < InertiaController
     end
   end
 
-  # PATCH /user_books/:id { status, progress, favorite, rating, note }
+  # PATCH /user_books/:id { status, progress, current_page, total_pages, favorite, rating, note }
   def update
     @user_book.assign_attributes(user_book_params)
-    reading = @user_book.will_save_change_to_status? || @user_book.will_save_change_to_progress?
+    reading = @user_book.will_save_change_to_status? || @user_book.will_save_change_to_progress? || @user_book.will_save_change_to_current_page?
     if @user_book.save
       ReadingDay.mark!(Current.user) if reading && !@user_book.por_leer?
       track_progress!
@@ -77,7 +77,7 @@ class UserBooksController < InertiaController
     end
 
     def user_book_params
-      params.permit(:status, :progress, :favorite, :rating, :note)
+      params.permit(:status, :progress, :current_page, :total_pages, :favorite, :rating, :note)
     end
 
     def find_or_import_book(source, external_id)

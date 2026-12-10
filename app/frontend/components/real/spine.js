@@ -103,3 +103,16 @@ export function spineDesign(book) {
     fromCover: d.from === 'portada',
   }
 }
+
+// Señales de lectura en el lomo (las tres vistas): marcapáginas por donde vas y banderitas de apuntes
+// Por dónde va la lectura (0..1), sin pegarse a las tapas
+export function readFraction(book) {
+  return Math.min(0.92, Math.max(0.08, (Number(book.progress) || 0) / 100))
+}
+
+const FLAG_COLORS = ['#f2c94c', '#ef8aa0', '#6fbfd6']
+const FLAG_AT = [0.78, 0.5, 0.25]
+export function noteFlags(book) {
+  return Array.from({ length: Math.min(3, Number(book.notes_count) || 0) }, (_, i) => ({ at: FLAG_AT[i], color: FLAG_COLORS[i] }))
+}
+

@@ -823,7 +823,7 @@ export class Stage {
     for (const list of this.lists) {
       for (const book of list.books) {
         seen.add(book.id)
-        const sig = [book.title, book.spine_color, JSON.stringify(book.spine_design), book.publisher, book.status, book.favorite, book.spine_photo_url, book.height_mm, book.thickness_mm, (book.authors || [])[0]].join('|')
+        const sig = [book.title, book.spine_color, JSON.stringify(book.spine_design), book.publisher, book.status, book.status === 'leyendo' ? book.progress : '', Math.min(3, book.notes_count || 0), book.favorite, book.spine_photo_url, book.height_mm, book.thickness_mm, (book.authors || [])[0]].join('|')
         const rec = this.records.get(book.id)
         if (rec && rec.signature === sig) { rec.book = book; continue }
         if (rec) { this.removeRecord(rec); dead++ }
