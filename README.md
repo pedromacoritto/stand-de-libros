@@ -60,12 +60,12 @@ Con el ratón quieto un instante sobre un lomo (unos 0,4 s), el libro sale de la
 - Se hornea sola al cambiar de estilo, módulos, altillo o decoración (y cuando llega un modelo 3D), en varios fotogramas. Los libros no entran: se mueven sin rehornear.
 - Si el navegador no puede (sin WebGL 2), se quedan las sombras falsas de `three/joinery.js`. En desarrollo: `__stage3d.setBakedLighting(false)` para comparar y `__stage3d.bakeInfo` para ver tiempos.
 - Fuerza por estilo opcional con `bake` en `three/styles.js` (1 por defecto).
+- Rebote de color: el atlas es RGB. Lo que tapa una dirección no cuenta como negro, sino como la luz que devuelve (su color medio y, si le da el sol, más). Así la madera tiñe la pared y el suelo cercanos, el suelo soleado ilumina el interior de las baldas y la pared tiñe el fondo del mueble. Los materiales que lo reciben llevan el define `BAKED_RGB` (parche de `aomap_fragment` en `bake.js`; el atlas guarda la mitad de la luz para poder pasar de 1). Ajustes opcionales por estilo: `bounce` (0,7) y `bleed` (saturación, 1,25).
 
 ## Pendiente
 
 - Notas y progreso de lectura dentro del panel del libro (página actual, citas, reseña).
 - App instalable (PWA) que funcione sin conexión.
-- Rebote de color en la iluminación horneada (que la madera tiña un poco la pared y el suelo cercanos).
 
 ## Búsqueda de libros
 
