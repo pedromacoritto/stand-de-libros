@@ -32,12 +32,12 @@ defineProps({
 <style scoped>
 .room {
   position: relative;
-  min-height: calc(100vh - 60px);
+  min-height: calc(var(--vh) - var(--topbar-h));
   display: flex; flex-direction: column;
   overflow: hidden;
   isolation: isolate;
 }
-.room.full { min-height: 100vh; }
+.room.full { min-height: var(--vh); }
 
 .wall {
   position: relative; flex: 1;

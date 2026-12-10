@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { bookLabel } from './bookLabel.js'
 import { spineDesign, publisherFits, readFraction, noteFlags } from './real/spine.js'
 import { vPeek } from './peek/peek.js'
 
@@ -38,7 +39,7 @@ const author = computed(() => fullAuthor.value.split(' ').slice(-1)[0]) // en lo
 <template>
   <button
     v-peek="book" type="button" class="spine" :class="[`layout-${design.layout}`, { favorite: book.favorite, photo: !!book.spine_photo_url, 'has-head': !!design.head, 'has-foot': !!design.foot, 'has-author': !!author }]" :data-status="book.status" :style="style"
-    :aria-label="`${book.title}${fullAuthor ? ' · ' + fullAuthor : ''}`" @click="$emit('select', book)"
+    :aria-label="bookLabel(book)" @click="$emit('select', book)"
   >
     <template v-if="!book.spine_photo_url">
       <span v-if="design.head" class="spine-head" aria-hidden="true" />

@@ -2,6 +2,7 @@
 // Libro en 3D con CSS: lomo al frente, bloque de páginas arriba y tapa lateral.
 // Cada libro tiene una "encuadernación" estable (según su id) para que la balda no parezca repetida.
 import { computed } from 'vue'
+import { bookLabel } from '../bookLabel.js'
 import { bindingFor, spineDesign, isLight, publisherFits, readFraction, noteFlags } from './spine.js'
 import { vPeek } from '../peek/peek.js'
 
@@ -60,7 +61,7 @@ const horizontalTitle = computed(() => width.value >= 46)
 <template>
   <button
     v-peek="book" type="button" class="book3d" :class="[binding.kind, `layout-${design.layout}`, { gilt, photo: !!book.spine_photo_url, leaning: !!lean, favorite: book.favorite, 'has-head': !!design.head, 'has-foot': !!design.foot }]"
-    :data-status="book.status" :style="style" :aria-label="`${book.title}${book.authors?.[0] ? ' · ' + book.authors[0] : ''}`"
+    :data-status="book.status" :style="style" :aria-label="bookLabel(book)"
     @click="$emit('select', book)"
   >
     <span class="face spine">

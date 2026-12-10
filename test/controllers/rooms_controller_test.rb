@@ -40,6 +40,19 @@ class RoomsControllerTest < ActionDispatch::IntegrationTest
     assert_nil user_book.reload.shelf
   end
 
+  test "deleting a wall appends its books to the pile without repeating positions" do
+    other = Room.create_with_bookcase!(@user, name: "Oficina")
+    book = ->(id) { Book.create!(title: id, source: "google", external_id: id) }
+    piled = @user.user_books.create!(book: book.("p"))
+    first = @user.user_books.create!(book: book.("a"), shelf: other.shelves.first)
+    second = @user.user_books.create!(book: book.("b"), shelf: other.shelves.first)
+
+    delete room_path(other)
+
+    assert_equal [ piled, first, second ], @user.user_books.in_pile.order(:position).to_a
+    assert_equal [ 0, 1, 2 ], @user.user_books.in_pile.order(:position).pluck(:position)
+  end
+
   test "cannot delete the only wall" do
     assert_no_difference -> { Room.count } do
       delete room_path(@room)

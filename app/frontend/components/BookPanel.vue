@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed, onMounted } from 'vue'
+import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
 import { router } from '@inertiajs/vue3'
 import ReadingProgress from './journal/ReadingProgress.vue'
 import BookNotes from './journal/BookNotes.vue'
@@ -18,6 +18,25 @@ const statuses = [
 const note = ref(props.book.note || '')
 const errors = ref({})
 watch(() => props.book, (b) => { note.value = b.note || '' })
+
+// Al abrir, el foco entra en el panel (lectores de pantalla y teclado); al cerrar vuelve al lomo.
+// Esc cierra desde cualquier sitio, salvo que lo use otro diálogo encima (el buscador).
+const panel = ref(null)
+let opener = null
+function onKey(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (e.target.closest?.('[role=dialog]') && !panel.value?.contains(e.target)) return
+  emit('close')
+}
+onMounted(() => {
+  opener = document.activeElement
+  panel.value?.focus({ preventScroll: true })
+  window.addEventListener('keydown', onKey)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  if (opener?.isConnected && panel.value?.contains(document.activeElement)) opener.focus({ preventScroll: true })
+})
 
 const author = computed(() => (props.book.authors || []).join(', '))
 
@@ -74,7 +93,7 @@ function remove() {
 </script>
 
 <template>
-  <aside class="panel" role="dialog" :aria-label="book.title" @keydown.esc="emit('close')">
+  <aside ref="panel" class="panel" role="dialog" :aria-label="book.title" tabindex="-1">
     <button type="button" class="close" aria-label="Cerrar" @click="emit('close')">×</button>
 
     <div class="head">
@@ -150,12 +169,13 @@ function remove() {
 
 <style scoped>
 .panel {
-  position: fixed; top: 60px; right: 0; bottom: 0; z-index: 5;
+  position: fixed; top: var(--topbar-h); right: 0; bottom: 0; z-index: 5;
   width: min(380px, 100vw); overflow-y: auto;
   background: #fff; padding: 1.25rem; box-shadow: -8px 0 30px rgba(0,0,0,.2);
   display: grid; gap: 1.1rem; align-content: start;
   animation: slide-in .2s ease-out;
 }
+.panel:focus { outline: none; }
 @keyframes slide-in { from { transform: translateX(30px); opacity: 0; } }
 .close { position: absolute; top: .5rem; right: .75rem; border: 0; background: none; font-size: 1.6rem; cursor: pointer; }
 .head { display: grid; grid-template-columns: 80px 1fr; gap: 1rem; }

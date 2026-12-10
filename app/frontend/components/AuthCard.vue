@@ -12,7 +12,7 @@ defineProps({ title: String })
 </template>
 
 <style>
-.auth { display: grid; place-items: center; min-height: calc(100vh - 60px); padding: 1rem; }
+.auth { display: grid; place-items: center; min-height: calc(var(--vh) - var(--topbar-h)); padding: 1rem; }
 .auth-card {
   width: 100%; max-width: 380px; background: #fff; padding: 2rem;
   border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.08);
