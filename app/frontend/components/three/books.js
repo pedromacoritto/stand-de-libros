@@ -1,7 +1,7 @@
 // Libros 3D: geometría con tapas, bloque de páginas y lomo, y un atlas de lomos dibujados en canvas.
 // Todos los libros comparten 3 materiales por página del atlas: así la escena aguanta cientos de libros.
 import * as THREE from 'three'
-import { bindingFor, spineDesign, isLight, ZONES, publisherFits } from '../real/spine.js'
+import { bindingFor, spineDesign, isLight, ZONES, publisherFits, readFraction, noteFlags } from '../real/spine.js'
 
 const ATLAS = 2048
 const ROW = 512 // alto en px de un lomo dentro del atlas
@@ -373,12 +373,20 @@ export function buildBook(book, dims, atlas, shared) {
   // Bloque de páginas, algo metido respecto a las tapas
   b.box([board, over, -d + over], [w - board, h - over, -spineT], [null, null, P, P, null, P])
 
-  // Marcapáginas de papel asomando si se está leyendo
+  // Marcapáginas de papel asomando si se está leyendo, metido entre las páginas por donde vas
+  const inner = w - 2 * board - 0.0008
   if (book.status === 'leyendo') {
-    const bx = Math.min(w * 0.6, w - board - 0.003)
+    const bx = board + inner * readFraction(book)
     const m = { mat: 0, color: new THREE.Color('#f3ecd9').convertSRGBToLinear() }
-    b.box([bx, h - over, -d * 0.7], [bx + 0.0008, h + 0.02, -d * 0.45], [m, m, m, m, m, m])
+    b.box([bx, h - over, -d * 0.7], [bx + 0.0008, h + 0.02, -d * 0.4], [m, m, m, m, m, m])
   }
+  // Banderitas adhesivas asomando por arriba: el libro tiene apuntes (una por apunte, hasta tres)
+  noteFlags(book).forEach(({ at, color }, i) => {
+    const fx = board + inner * at
+    const z0 = -0.012 - i * 0.009
+    const f = { mat: 0, color: new THREE.Color(color).convertSRGBToLinear() }
+    b.box([fx, h - over, z0 - 0.007], [fx + 0.0005, h + 0.008, z0], [f, f, f, f, f, f])
+  })
   // Cinta de seda colgando por delante si es favorito
   if (book.favorite) {
     const r = { mat: 0, color: new THREE.Color('#9b1c24').convertSRGBToLinear() }

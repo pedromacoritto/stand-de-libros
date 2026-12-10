@@ -26,7 +26,9 @@ Rails.application.routes.draw do
       post :spine_photo
       delete :spine_photo, action: :destroy_spine_photo
     end
+    resources :notes, controller: "book_notes", only: %i[index create]
   end
+  resources :book_notes, only: %i[update destroy]
 
   root "home#index"
 end

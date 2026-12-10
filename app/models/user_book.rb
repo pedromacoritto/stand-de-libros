@@ -2,6 +2,8 @@ class UserBook < ApplicationRecord
   belongs_to :user
   belongs_to :book
   belongs_to :shelf, optional: true
+  has_many :book_notes, dependent: :delete_all
+  has_many :reading_logs, dependent: :delete_all
 
   SPINE_PHOTO_TYPES = %w[image/jpeg image/png image/webp image/heic image/heif].freeze
 
@@ -18,12 +20,20 @@ class UserBook < ApplicationRecord
   validates :progress, numericality: { only_integer: true, in: 0..100 }
   validates :rating, numericality: { only_integer: true, in: 1..5 }, allow_nil: true
   validates :note, length: { maximum: 5_000 }
+  validates :current_page, numericality: { only_integer: true, in: 0..99_999 }, allow_nil: true
+  validates :total_pages, numericality: { only_integer: true, in: 1..99_999 }, allow_nil: true
   validate :shelf_belongs_to_user
   validate :spine_photo_is_an_image
 
   before_create :append_to_shelf
-  before_save :sync_progress_with_status
+  before_save :sync_page_and_progress
   before_save :stamp_reading_dates, if: :will_save_change_to_status?
+  after_update :log_reading, if: -> { saved_change_to_progress? || saved_change_to_current_page? }
+
+  # Páginas de tu edición o, si no las has puesto, las del catálogo
+  def pages_total
+    total_pages.presence || book.pages.presence
+  end
 
   # Mueve el libro a `target` en la posición `index` y renumera las baldas afectadas
   def move_to!(target, index)
@@ -66,9 +76,35 @@ class UserBook < ApplicationRecord
       errors.add(:spine_photo, "no puede pesar más de 10 MB") if spine_photo.blob.byte_size > 10.megabytes
     end
 
-    def sync_progress_with_status
-      self.progress = 100 if leido?
-      self.progress = 0 if por_leer? && will_save_change_to_status?
+    # La página actual y el porcentaje se mantienen de acuerdo, y el estado sigue al progreso:
+    # llegar a la última página lo marca como leído; avanzar en uno "por leer" lo pasa a "leyendo".
+    def sync_page_and_progress
+      total = pages_total
+      if will_save_change_to_current_page? && current_page
+        if total
+          self.progress = current_page >= total ? 100 : (current_page * 100 / total).clamp(0, 99)
+          self.status = :leido if current_page >= total && !will_save_change_to_status?
+        end
+        self.status = :leyendo if current_page.positive? && por_leer?
+      elsif will_save_change_to_total_pages? && current_page && total
+        self.progress = current_page >= total ? 100 : (current_page * 100 / total).clamp(0, 99)
+      elsif will_save_change_to_progress? && total
+        self.current_page = (total * progress / 100.0).round
+      end
+
+      if leido?
+        self.progress = 100
+        self.current_page = total if total
+      elsif por_leer? && will_save_change_to_status?
+        self.progress = 0
+        self.current_page = nil
+      end
+    end
+
+    def log_reading
+      return if por_leer?
+
+      ReadingLog.record!(self, before_page: current_page_before_last_save, before_progress: progress_before_last_save)
     end
 
     def shelf_belongs_to_user

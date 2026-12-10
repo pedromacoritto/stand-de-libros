@@ -12,7 +12,7 @@ class ReadingStats
       year: @year,
       years: available_years,
       read_count: read.size,
-      pages_read: read.sum { |ub| ub.book.pages.to_i },
+      pages_read: read.sum { |ub| ub.pages_total.to_i },
       average_rating: average_rating,
       favorites: read.count(&:favorite),
       by_month: by_month,

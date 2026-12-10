@@ -52,7 +52,8 @@ class Progression
     "reto" => { group: "Metas", title: "Reto cumplido", text: "Cumple un reto anual de lectura", xp: 40 },
     "favoritos_5" => { group: "Colección", title: "Con criterio", text: "Marca 5 libros como favoritos", xp: 10 },
     "critico" => { group: "Colección", title: "Crítico", text: "Puntúa 10 libros", xp: 10 },
-    "libreta" => { group: "Colección", title: "Lector con libreta", text: "Escribe notas en 5 libros", xp: 10 }
+    "libreta" => { group: "Colección", title: "Lector con libreta", text: "Escribe notas en 5 libros", xp: 10 },
+    "subrayador" => { group: "Colección", title: "Subrayador", text: "Guarda 10 citas de tus lecturas", xp: 10 }
   }.freeze
 
   XP_READ = 10 # por libro terminado (+1 cada 100 páginas, hasta +10)
@@ -193,7 +194,7 @@ class Progression
 
     def total_xp
       read = stats[:read]
-      xp = read.sum { |ub| XP_READ + [ ub.book.pages.to_i / 100, 10 ].min }
+      xp = read.sum { |ub| XP_READ + [ ub.pages_total.to_i / 100, 10 ].min }
       xp += stats[:reading_count] * XP_READING
       xp += stats[:reading_days].size * XP_DAY
       xp + user.achievements.pluck(:key).sum { |k| ACHIEVEMENTS.dig(k, :xp).to_i }
@@ -207,13 +208,14 @@ class Progression
         {
           read: read,
           reading_count: books.count(&:leyendo?),
-          pages: read.sum { |ub| ub.book.pages.to_i },
-          longest: read.filter_map { |ub| ub.book.pages }.max.to_i,
+          pages: read.sum { |ub| ub.pages_total.to_i },
+          longest: read.filter_map(&:pages_total).max.to_i,
           genres: read.flat_map { |ub| ub.book.genres }.tally,
           authors: read.filter_map { |ub| ub.book.authors.first }.tally,
           favorites: books.count(&:favorite),
           rated: books.count(&:rating),
-          notes: books.count { |ub| ub.note.present? },
+          notes: books.count { |ub| ub.note.present? || ub.book_notes_count.positive? },
+          quotes: BookNote.cita.joins(:user_book).where(user_books: { user_id: user.id }).count,
           reading_days: days,
           months_in_a_row: best_run(read.filter_map(&:finished_at).map { |d| d.year * 12 + d.month }.uniq.sort),
           goal_met: goal_met?(read)
@@ -268,6 +270,7 @@ class Progression
       when "favoritos_5" then [ s[:favorites], 5 ]
       when "critico" then [ s[:rated], 10 ]
       when "libreta" then [ s[:notes], 5 ]
+      when "subrayador" then [ s[:quotes], 10 ]
       end
       { done: [ done, goal ].min, goal: goal }
     end

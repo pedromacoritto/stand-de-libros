@@ -2,7 +2,7 @@
 // Libro en 3D con CSS: lomo al frente, bloque de páginas arriba y tapa lateral.
 // Cada libro tiene una "encuadernación" estable (según su id) para que la balda no parezca repetida.
 import { computed } from 'vue'
-import { bindingFor, spineDesign, isLight, publisherFits } from './spine.js'
+import { bindingFor, spineDesign, isLight, publisherFits, readFraction, noteFlags } from './spine.js'
 import { vPeek } from '../peek/peek.js'
 
 const props = defineProps({
@@ -45,6 +45,7 @@ const style = computed(() => {
     '--foot-ink': design.value.footInk,
     // Al inclinarse se apoya en su esquina inferior izquierda y deja hueco abajo
     '--lean': `${props.lean}deg`,
+    '--read': readFraction(props.book),
     marginLeft: props.lean ? `${Math.abs(Math.sin(rad) * h) - 1}px` : undefined,
     ...(props.book.spine_photo_url ? { '--photo': `url(${props.book.spine_photo_url})` } : {}),
   }
@@ -80,6 +81,10 @@ const horizontalTitle = computed(() => width.value >= 46)
     <span class="face side" aria-hidden="true" />
     <span v-if="book.status === 'leyendo'" class="bookmark" aria-hidden="true" />
     <span v-if="book.favorite" class="ribbon" aria-hidden="true" />
+    <span
+      v-for="(f, i) in noteFlags(book)" :key="i" class="flag" aria-hidden="true"
+      :style="{ left: `${f.at * 100}%`, background: f.color, '--z': `${-8 - i * 9}px` }"
+    />
   </button>
 </template>
 
@@ -215,12 +220,18 @@ const horizontalTitle = computed(() => width.value >= 46)
 }
 .book3d:last-child .side, .book3d.leaning .side { display: block; }
 
-/* Marcapáginas de papel asomando por arriba (estado "leyendo") */
+/* Marcapáginas de papel asomando por arriba (estado "leyendo"), por donde vas leyendo */
 .bookmark {
-  position: absolute; top: -13px; left: 18%; width: max(5px, 55%); height: 16px;
+  --bw: max(4px, 34%);
+  position: absolute; top: -13px; left: calc((100% - var(--bw)) * var(--read, .5)); width: var(--bw); height: 16px;
   transform: translateZ(calc(var(--d) * -0.45));
   background: linear-gradient(90deg, #efe6cf, #fffaf0 40%, #d9cfb4);
   border-radius: 1px 1px 0 0;
+}
+/* Banderitas adhesivas: el libro tiene apuntes */
+.flag {
+  position: absolute; top: -8px; width: 4px; height: 10px; margin-left: -2px;
+  transform: translateZ(var(--z)); border-radius: 1px 1px 0 0; pointer-events: none;
 }
 /* Cinta de raso de los favoritos, asomando por la cabeza del libro */
 .ribbon {

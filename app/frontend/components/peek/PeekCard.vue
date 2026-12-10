@@ -12,7 +12,8 @@ const props = defineProps({
 const authors = computed(() => (props.book.authors || []).join(', '))
 const progress = computed(() => Math.max(0, Math.min(100, Number(props.book.progress) || 0)))
 const showProgress = computed(() => props.book.status === 'leyendo' || (progress.value > 0 && progress.value < 100 && props.book.status !== 'leido'))
-const page = computed(() => (props.book.pages ? Math.round((props.book.pages * progress.value) / 100) : null))
+const total = computed(() => props.book.pages_total || props.book.pages || null)
+const page = computed(() => props.book.current_page ?? (total.value ? Math.round((total.value * progress.value) / 100) : null))
 const hint = computed(() => {
   if (props.touch) return props.readonly ? 'Toca el libro para ver su ficha' : 'Toca el libro para ver sus opciones'
   return props.readonly ? 'Clic para ver su ficha' : 'Clic: opciones · arrastra para moverlo'
@@ -30,9 +31,10 @@ const hint = computed(() => {
     </div>
     <div v-if="showProgress" class="progress">
       <div class="bar" role="progressbar" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${progress}%` }" /></div>
-      <small>{{ progress }}%<template v-if="page !== null"> · pág. {{ page }} de {{ book.pages }}</template></small>
+      <small>{{ progress }}%<template v-if="page !== null && total"> · pág. {{ page }} de {{ total }}</template></small>
     </div>
-    <small v-else-if="book.pages" class="pages">{{ book.pages }} páginas</small>
+    <small v-else-if="total" class="pages">{{ total }} páginas</small>
+    <small v-if="book.notes_count" class="pages">{{ book.notes_count === 1 ? '1 apunte' : `${book.notes_count} apuntes` }}</small>
     <small class="hint">{{ hint }}</small>
   </div>
 </template>

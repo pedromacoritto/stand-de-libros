@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { spineDesign, publisherFits } from './real/spine.js'
+import { spineDesign, publisherFits, readFraction, noteFlags } from './real/spine.js'
 import { vPeek } from './peek/peek.js'
 
 const props = defineProps({
@@ -27,6 +27,7 @@ const style = computed(() => {
     '--head-ink': d.headInk,
     '--foot': d.foot,
     '--foot-ink': d.footInk,
+    '--read': readFraction(props.book),
     ...(props.book.spine_photo_url ? { backgroundImage: `url(${props.book.spine_photo_url})` } : {}),
   }
 })
@@ -46,6 +47,7 @@ const author = computed(() => fullAuthor.value.split(' ').slice(-1)[0]) // en lo
       <span v-if="author" class="spine-author">{{ author }}</span>
       <span v-if="design.publisher && width >= 12" class="spine-publisher" :class="{ mark: !publisherName }" :title="book.publisher">{{ publisherName ? design.publisher : design.publisherMark }}</span>
     </template>
+    <span v-for="(f, i) in noteFlags(book)" :key="i" class="flag" aria-hidden="true" :style="{ left: `${f.at * 100}%`, background: f.color }" />
   </button>
 </template>
 
@@ -118,6 +120,8 @@ const author = computed(() => fullAuthor.value.split(' ').slice(-1)[0]) // en lo
 /* Leído: banda dorada abajo. Leyendo: marcapáginas asomando arriba */
 .spine[data-status="leido"] { box-shadow: inset 0 -5px 0 #c9a227, 2px 0 3px rgba(0,0,0,.35); }
 .spine[data-status="leyendo"]::before {
-  content: ''; position: absolute; top: 0; right: 3px; width: 3px; height: 18px; background: #d8473a;
+  content: ''; position: absolute; top: 0; left: calc((100% - 3px) * var(--read, .8)); width: 3px; height: 18px; background: #d8473a;
 }
+/* Banderitas adhesivas: el libro tiene apuntes */
+.flag { position: absolute; top: -4px; width: 3px; height: 6px; margin-left: -1.5px; border-radius: 1px 1px 0 0; pointer-events: none; }
 </style>
