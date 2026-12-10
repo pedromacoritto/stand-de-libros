@@ -1,5 +1,5 @@
 // Iluminación horneada de la vista 3D: oclusión de la luz de la habitación (cielo, ventana, rebotes)
-// calculada en la GPU del propio navegador y guardada en un "lightmap" (atlas de oclusión).
+// calculada en la GPU del propio navegador y guardada en un "lightmap" (atlas de luz indirecta, en color).
 //
 // Cómo funciona:
 // 1. Desplegado (unwrap): cada pieza fija (pared, suelo, muebles, altillo, mesita…) recibe un segundo
@@ -10,13 +10,68 @@
 //    en espacio UV preguntando a cada texel si esa dirección le llega o la tapa algo. La suma, pesada por
 //    el coseno, es la luz del entorno que recibe ese punto. La pared y el suelo se tratan como planos
 //    analíticos para oscurecer los rincones sin taparlo todo.
+//    Rebote de color: cuando una dirección está tapada no se cuenta como negro, sino como la luz que
+//    devuelve lo que tapa (su color medio por una fracción de la luz). Por eso la pared detrás del mueble
+//    se calienta con el tono de la madera, el zócalo toma el color del suelo y el fondo de las baldas el
+//    de la pared. El color de lo que tapa se pinta en el mismo pase que la profundidad.
 // 3. Se rellenan los bordes de cada isla del atlas (dilatado) y el resultado se usa como `aoMap` de
-//    los materiales: apaga la luz del entorno (HDRI y luz hemisférica) en rincones, huecos y bajo los
-//    muebles. El sol y las lámparas siguen teniendo sus sombras en tiempo real.
+//    los materiales (en RGB, con el define BAKED_RGB: ver el parche del shader más abajo): apaga y tiñe
+//    la luz del entorno (HDRI y luz hemisférica) en rincones, huecos y bajo los muebles. El sol y las
+//    lámparas siguen teniendo sus sombras en tiempo real.
 //
 // Los libros no entran (se mueven); tampoco los modelos glTF como receptores (traen sus mapas),
 // aunque sí tapan. Se hornea en varios fotogramas para no congelar la página.
 import * as THREE from 'three'
+
+// El aoMap de three.js solo lee el canal rojo (por compatibilidad con las texturas ORM de los glTF).
+// Con BAKED_RGB, el atlas horneado (guardado a la mitad: puede pasar de 1 junto a un suelo al sol)
+// multiplica la luz indirecta difusa por su color; los reflejos usan su luminancia. Solo lo llevan los materiales que reciben el horneado.
+const AO_LINE = 'float ambientOcclusion = ( texture2D( aoMap, vAoMapUv ).r - 1.0 ) * aoMapIntensity + 1.0;'
+if (!THREE.ShaderChunk.aomap_fragment.includes('BAKED_RGB')) {
+  THREE.ShaderChunk.aomap_fragment = THREE.ShaderChunk.aomap_fragment
+    .replace('reflectedLight.indirectDiffuse *= ambientOcclusion;', '#ifndef BAKED_RGB\n\treflectedLight.indirectDiffuse *= ambientOcclusion;\n\t#endif')
+    .replace(AO_LINE, `#ifdef BAKED_RGB
+\tvec3 bakedLight = ( texture2D( aoMap, vAoMapUv ).rgb * 2.0 - 1.0 ) * aoMapIntensity + 1.0;
+\tfloat ambientOcclusion = clamp( dot( bakedLight, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0, 1.0 );
+\treflectedLight.indirectDiffuse *= bakedLight;
+\t#else
+\t${AO_LINE}
+\t#endif`)
+}
+
+// Color medio (lineal) de un material: su color por el promedio de su textura, si ya cargó.
+// Sin textura cargada se supone un gris medio para que el rebote no salga blanco.
+const avgCache = new WeakMap()
+export function albedoOf(mat) {
+  const out = new THREE.Color(1, 1, 1)
+  if (!mat) return out.setScalar(0.5)
+  if (mat.color) out.copy(mat.color)
+  const map = mat.map
+  if (map) {
+    const img = map.image
+    let avg = img && avgCache.get(img)
+    if (!avg && img && (img.width || img.videoWidth) && typeof document !== 'undefined') {
+      try {
+        const c = document.createElement('canvas')
+        c.width = c.height = 8
+        const ctx = c.getContext('2d', { willReadFrequently: true })
+        ctx.drawImage(img, 0, 0, 8, 8)
+        const d = ctx.getImageData(0, 0, 8, 8).data
+        const s = [0, 0, 0]
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) s[k] += d[i + k] / 255 / 64
+        avg = map.colorSpace === THREE.SRGBColorSpace
+          ? new THREE.Color().setRGB(s[0], s[1], s[2], THREE.SRGBColorSpace)
+          : new THREE.Color(s[0], s[1], s[2])
+        avgCache.set(img, avg)
+      } catch {
+        avg = null // sin acceso a los píxeles
+      }
+    }
+    out.multiply(avg || new THREE.Color(0.5, 0.5, 0.5))
+  }
+  out.r = Math.min(out.r, 1); out.g = Math.min(out.g, 1); out.b = Math.min(out.b, 1)
+  return out
+}
 
 const PAD = 2 // texels de margen alrededor de cada isla
 const WHITE = 4 // bloque blanco en la esquina (0,0) para lo que no tenga uv1
@@ -249,14 +304,60 @@ function applyCharts(item, size, out) {
 }
 
 // ------------------------------------------------------------------ shaders
+// Profundidad de lo que tapa (visibilidad de cada dirección y sombra del sol)
 const DEPTH_VS = `
 in vec3 position;
 uniform mat4 viewProj;
 void main() { gl_Position = viewProj * vec4(position, 1.0); }`
 const DEPTH_FS = `
 precision highp float;
-out vec4 color;
-void main() { color = vec4(1.0); }`
+out vec4 outColor;
+void main() { outColor = vec4(1.0); }`
+
+// Visibilidad del sol en un punto del mundo (mapa de profundidad visto desde el sol)
+const SUN_GLSL = `
+uniform sampler2D tSun;
+uniform mat4 sunViewProj;
+uniform vec3 sunDir;   // hacia el sol
+uniform float sunGain; // luz del sol frente a la de la habitación (cuánto más brilla lo soleado)
+float sunVis(vec3 p) {
+  vec4 q = sunViewProj * vec4(p, 1.0);
+  vec3 ndc = q.xyz / q.w;
+  vec2 uv = ndc.xy * 0.5 + 0.5;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+  float z = ndc.z * 0.5 + 0.5;
+  float d = texture(tSun, uv).r;
+  return (d >= 0.99999 || z <= d + 0.0015) ? 1.0 : 0.0;
+}
+// Luz que devuelve una superficie de color "alb" y normal "n": la de la habitación más la del sol
+vec3 bounced(vec3 alb, vec3 p, vec3 n) {
+  float s = max(dot(n, sunDir), 0.0);
+  if (s > 0.0) s *= sunVis(p + n * 0.01);
+  return alb * (1.0 + sunGain * s);
+}`
+
+// La cara de lo que tapa que mira al receptor (BackSide desde esta dirección): la luz que devuelve
+const COLOR_VS = `
+in vec3 position;
+in vec3 normal;
+in vec3 color;
+uniform mat4 viewProj;
+out vec3 vColor;
+out vec3 vPos;
+out vec3 vNor;
+void main() { vColor = color; vPos = position; vNor = normal; gl_Position = viewProj * vec4(position, 1.0); }`
+const COLOR_FS = `
+precision highp float;
+precision highp sampler2D;
+in vec3 vColor;
+in vec3 vPos;
+in vec3 vNor;
+${SUN_GLSL}
+out vec4 outColor;
+void main() {
+  vec3 n = normalize(vNor);
+  outColor = vec4(bounced(vColor, vPos, n), 1.0);
+}`
 
 const ACC_VS = `
 in vec3 position;
@@ -275,6 +376,11 @@ precision highp sampler2D;
 in vec3 vPos;
 in vec3 vNor;
 uniform sampler2D tDepth;
+uniform sampler2D tBounce; // luz que devuelve lo que tapa, vista desde esta dirección (a = hay dato)
+uniform vec3 floorColor;   // color medio del suelo y de la pared
+uniform vec3 wallColor;
+uniform float bounce;      // fracción de luz que devuelven las superficies
+${SUN_GLSL}
 uniform mat4 viewProj;
 uniform vec3 dir;
 uniform vec3 key;      // de dónde viene más luz (ventana): las direcciones cercanas pesan más
@@ -294,6 +400,7 @@ void main() {
   vec2 suv = ndc.xy * 0.5 + 0.5;
   float z = ndc.z * 0.5 + 0.5;
   float vis = 1.0;
+  vec3 occ = vec3(0.0);
   if (z > 0.0 && all(greaterThan(suv, vec2(0.0))) && all(lessThan(suv, vec2(1.0)))) {
     // 4 muestras (PCF) para suavizar el borde de cada "sombra"
     float s = 0.0;
@@ -303,38 +410,53 @@ void main() {
       s += (dz >= 0.99999 || z <= dz + 0.0006) ? 1.0 : 0.0;
     }
     vis = s * 0.25;
+    vec4 o = texture(tBounce, suv);
+    occ = (o.a > 0.0 ? o.rgb : vec3(0.25)) * bounce;
   }
   // Rincones: el suelo y la pared tapan lo que está cerca (alcance limitado, son planos infinitos)
+  // Lo que devuelven: su color, más si ese punto del suelo o de la pared está al sol
+  float fFloor = 1.0;
+  float fWall = 1.0;
+  vec3 floorBounce = vec3(0.0);
+  vec3 wallBounce = vec3(0.0);
   if (dir.y < 0.0 && p.y > shell.x + 0.002) {
     float t = (p.y - shell.x) / -dir.y;
-    vis *= mix(0.0, 1.0, smoothstep(0.0, shell.z, t));
+    fFloor = smoothstep(0.0, shell.z, t);
+    if (fFloor < 1.0) floorBounce = bounced(floorColor, p + dir * t, vec3(0.0, 1.0, 0.0)) * bounce;
   }
   if (dir.z < 0.0 && p.z > shell.y + 0.002) {
     float t = (p.z - shell.y) / -dir.z;
-    vis *= mix(0.0, 1.0, smoothstep(0.0, shell.z, t));
+    fWall = smoothstep(0.0, shell.z, t);
+    if (fWall < 1.0) wallBounce = bounced(wallColor, p + dir * t, vec3(0.0, 0.0, 1.0)) * bounce;
   }
-  color = vec4(vis * w, w, 0.0, 0.0) * scale;
+  // Lo que llega por esta dirección: cielo (1) si está libre; si no, la luz que devuelve lo que tapa
+  vec3 light = (1.0 - vis) * occ + vis * (fFloor * fWall + (1.0 - fFloor) * floorBounce + fFloor * (1.0 - fWall) * wallBounce);
+  color = vec4(light * w, w) * scale;
 }`
 
 const QUAD_VS = `
 in vec3 position;
 out vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`
-// Luz recibida = suma(visible·peso)/suma(peso); con una curva de contraste suave
+// Luz recibida = suma(luz·peso)/suma(peso), en color
 const RESOLVE_FS = `
 precision highp float;
 in vec2 vUv;
 uniform sampler2D tAcc;
 uniform vec2 white;
-uniform float gamma;
-uniform float bounce; // luz que rebota en las paredes del hueco: ningún rincón queda negro del todo
+uniform float ambient; // luz que llega tras varios rebotes: ningún rincón queda negro del todo
+uniform float saturation; // los rebotes repetidos saturan el color (la luz entre dos maderas es más naranja)
+// Se guarda la mitad: así cabe hasta el doble de luz (junto a un suelo al sol llega más que del cielo)
 out vec4 color;
 void main() {
-  if (vUv.x < white.x && vUv.y < white.y) { color = vec4(1.0); return; }
+  if (vUv.x < white.x && vUv.y < white.y) { color = vec4(vec3(0.5), 1.0); return; }
   vec4 a = texture(tAcc, vUv);
-  if (a.g <= 0.0) { color = vec4(0.0); return; }
-  float ao = mix(bounce, 1.0, pow(clamp(a.r / a.g, 0.0, 1.0), gamma));
-  color = vec4(vec3(ao), 1.0);
+  if (a.a <= 0.0) { color = vec4(0.0); return; }
+  vec3 l = max(a.rgb / a.a, 0.0);
+  float y = dot(l, vec3(0.2126, 0.7152, 0.0722));
+  l = max(mix(vec3(y), l, saturation), 0.0);
+  l = ambient + (1.0 - ambient) * l;
+  color = vec4(clamp(l * 0.5, 0.0, 1.0), 1.0);
 }`
 // Rellena los texels vacíos con la media de sus vecinos con dato (los bordes de cada isla)
 const DILATE_FS = `
@@ -363,14 +485,15 @@ out vec4 color;
 void main() {
   vec4 c = texture(tSrc, vUv);
   if (c.a <= 0.0) { color = c; return; }
-  float s = 0.0; float wsum = 0.0;
+  const vec3 L = vec3(0.2126, 0.7152, 0.0722);
+  float cy = dot(c.rgb, L);
+  vec3 s = vec3(0.0); float wsum = 0.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec4 o = texture(tSrc, vUv + vec2(float(x), float(y)) * px);
-    float w = o.a * (1.0 - smoothstep(0.08, 0.25, abs(o.r - c.r))) * (x == 0 && y == 0 ? 2.0 : 1.0);
-    s += o.r * w; wsum += w;
+    float w = o.a * (1.0 - smoothstep(0.08, 0.25, abs(dot(o.rgb, L) - cy))) * (x == 0 && y == 0 ? 2.0 : 1.0);
+    s += o.rgb * w; wsum += w;
   }
-  float v = s / max(wsum, 1e-4);
-  color = vec4(vec3(v), 1.0);
+  color = vec4(s / max(wsum, 1e-4), 1.0);
 }`
 
 const raw = (vs, fs, extra = {}) => new THREE.RawShaderMaterial({ vertexShader: vs, fragmentShader: fs, glslVersion: THREE.GLSL3, ...extra })
@@ -392,7 +515,7 @@ export class LightBaker {
   }
 
   // `receivers`: mallas que reciben (se les añade uv1); `occluders`: mallas que tapan.
-  // `room`: { floorY, wallZ, keyDir }. Devuelve una promesa con el atlas o null si se canceló.
+  // `room`: { floorY, wallZ, keyDir, floorColor, wallColor, bounce }. Devuelve una promesa con el atlas o null si se canceló.
   async bake({ receivers, occluders, bounds, room, frame = (fn) => requestAnimationFrame(fn) }) {
     const run = ++this.run
     const t0 = performance.now()
@@ -426,6 +549,8 @@ export class LightBaker {
     recvGeo.setAttribute('uv1', new THREE.Float32BufferAttribute(data.uv, 2))
     recvGeo.setIndex(data.index)
     const occGeo = mergeWorld(occluders)
+    const bounce = room.bounce ?? 0.7
+    this.saturation = room.saturation ?? 1.25
 
     const r = this.renderer
     const size = this.size
@@ -434,25 +559,48 @@ export class LightBaker {
       depthTexture: new THREE.DepthTexture(this.depthSize, this.depthSize, THREE.UnsignedIntType),
     })
     depthRT.depthTexture.minFilter = depthRT.depthTexture.magFilter = THREE.NearestFilter
+    // Sombra del sol (una sola vez) y luz que devuelve lo que tapa en cada dirección
+    const sunRT = new THREE.WebGLRenderTarget(this.depthSize, this.depthSize, {
+      depthBuffer: true,
+      depthTexture: new THREE.DepthTexture(this.depthSize, this.depthSize, THREE.UnsignedIntType),
+    })
+    sunRT.depthTexture.minFilter = sunRT.depthTexture.magFilter = THREE.NearestFilter
+    const colorRT = new THREE.WebGLRenderTarget(this.depthSize, this.depthSize, {
+      type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: true,
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
+    })
     const accRT = new THREE.WebGLRenderTarget(size, size, {
       type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
     })
-    const depthMat = raw(DEPTH_VS, DEPTH_FS, { side: THREE.DoubleSide, uniforms: { viewProj: { value: new THREE.Matrix4() } } })
+    const depthMat = raw(DEPTH_VS, DEPTH_FS, { side: THREE.DoubleSide, colorWrite: false, uniforms: { viewProj: { value: new THREE.Matrix4() } } })
+    const sunDir = (room.sunDir || new THREE.Vector3(0, 1, 0)).clone().normalize()
+    const sun = {
+      tSun: { value: sunRT.depthTexture }, sunViewProj: { value: new THREE.Matrix4() },
+      sunDir: { value: sunDir }, sunGain: { value: room.sunGain ?? 0 },
+    }
+    const colorMat = raw(COLOR_VS, COLOR_FS, { side: THREE.BackSide, uniforms: { viewProj: { value: new THREE.Matrix4() }, ...sun } })
     const accMat = raw(ACC_VS, ACC_FS, {
       side: THREE.DoubleSide, depthTest: false, depthWrite: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       uniforms: {
-        tDepth: { value: depthRT.depthTexture }, viewProj: { value: new THREE.Matrix4() }, dir: { value: new THREE.Vector3() },
+        tDepth: { value: depthRT.depthTexture }, tBounce: { value: colorRT.texture }, ...sun,
+        bounce: { value: bounce },
+        floorColor: { value: new THREE.Color(room.floorColor ?? 0x808080) },
+        wallColor: { value: new THREE.Color(room.wallColor ?? 0x808080) },
+        viewProj: { value: new THREE.Matrix4() }, dir: { value: new THREE.Vector3() },
         key: { value: room.keyDir.clone().normalize() }, texel: { value: 2 / this.depthSize },
         offset: { value: 0.012 }, shell: { value: new THREE.Vector4(room.floorY, room.wallZ, 0.55, 0) },
-        scale: { value: this.float ? 1 : 1 / (this.samples * 0.6) },
+        scale: { value: this.float ? 1 : 1 / (this.samples * 1.5) },
       },
     })
     const occMesh = new THREE.Mesh(occGeo, depthMat)
     const recvMesh = new THREE.Mesh(recvGeo, accMat)
     occMesh.frustumCulled = recvMesh.frustumCulled = false
     const occScene = new THREE.Scene().add(occMesh)
+    const colorMesh = new THREE.Mesh(occGeo, colorMat)
+    colorMesh.frustumCulled = false
+    const colorScene = new THREE.Scene().add(colorMesh)
     const recvScene = new THREE.Scene().add(recvMesh)
     const cam = new THREE.OrthographicCamera()
     const sphere = bounds.getBoundingSphere(new THREE.Sphere())
@@ -465,14 +613,31 @@ export class LightBaker {
       r.autoClear = prev.autoClear
       r.setClearColor(prev.color, prev.alpha)
     }
+    // Cámara ortográfica que mira el conjunto desde la dirección d (radio rr)
+    const vp = new THREE.Matrix4()
+    const aim = (d, rr) => {
+      cam.position.copy(sphere.center).addScaledVector(d, rr * 2)
+      cam.up.copy(Math.abs(d.y) > 0.95 ? Z_FWD : Y_UP)
+      cam.lookAt(sphere.center)
+      Object.assign(cam, { left: -rr, right: rr, top: rr, bottom: -rr, near: rr * 0.5, far: rr * 3.5 })
+      cam.updateProjectionMatrix()
+      cam.updateMatrixWorld()
+      return vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    }
     r.setRenderTarget(accRT)
     r.setClearColor(0x000000, 0)
     r.clear(true, false, false)
+    // Sombra del sol: un poco más amplia, para llegar al suelo que rodea el mueble
+    depthMat.uniforms.viewProj.value.copy(aim(sunDir, R * 1.6))
+    sun.sunViewProj.value.copy(vp)
+    r.setRenderTarget(sunRT)
+    r.setClearColor(0xffffff, 1)
+    r.clear(true, true, false)
+    r.render(occScene, cam)
     restore()
 
     // 2. Direcciones de la esfera, por tandas en varios fotogramas
     const dirs = fibonacciSphere(this.samples, run)
-    const vp = new THREE.Matrix4()
     let i = 0
     let cancelled = false
     while (i < dirs.length) {
@@ -482,18 +647,18 @@ export class LightBaker {
       r.autoClear = false
       for (; i < end; i++) {
         const d = dirs[i]
-        cam.position.copy(sphere.center).addScaledVector(d, R * 2)
-        cam.up.copy(Math.abs(d.y) > 0.95 ? Z_FWD : Y_UP)
-        cam.lookAt(sphere.center)
-        Object.assign(cam, { left: -R, right: R, top: R, bottom: -R, near: R * 0.5, far: R * 3.5 })
-        cam.updateProjectionMatrix()
-        cam.updateMatrixWorld()
-        vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+        aim(d, R)
         depthMat.uniforms.viewProj.value.copy(vp)
         r.setRenderTarget(depthRT)
         r.setClearColor(0xffffff, 1)
         r.clear(true, true, false)
         r.render(occScene, cam)
+        // La cara de lo que tapa que mira hacia los receptores, con la luz que devuelve (a = 0: nada)
+        colorMat.uniforms.viewProj.value.copy(vp)
+        r.setRenderTarget(colorRT)
+        r.setClearColor(0x000000, 0)
+        r.clear(true, true, false)
+        r.render(colorScene, cam)
         accMat.uniforms.viewProj.value.copy(vp)
         accMat.uniforms.dir.value.copy(d)
         r.setRenderTarget(accRT)
@@ -507,9 +672,10 @@ export class LightBaker {
       // 3. Resolver, suavizar y rellenar bordes
       result = this.finish(accRT, prev, restore)
     }
-    ;[depthRT, accRT].forEach((t) => t.dispose())
+    ;[depthRT, sunRT, colorRT, accRT].forEach((t) => t.dispose())
     depthRT.depthTexture.dispose()
-    ;[depthMat, accMat].forEach((m) => m.dispose())
+    sunRT.depthTexture.dispose()
+    ;[depthMat, colorMat, accMat].forEach((m) => m.dispose())
     occGeo.dispose()
     recvGeo.dispose()
     if (cancelled) { geos.forEach((g) => g.dispose()); return null }
@@ -548,7 +714,7 @@ export class LightBaker {
       r.render(scene, cam)
     }
     r.autoClear = true
-    const resolve = raw(QUAD_VS, RESOLVE_FS, { uniforms: { tAcc: { value: accRT.texture }, white: { value: new THREE.Vector2(WHITE / size, WHITE / size) }, gamma: { value: 1.0 }, bounce: { value: 0.22 } } })
+    const resolve = raw(QUAD_VS, RESOLVE_FS, { uniforms: { tAcc: { value: accRT.texture }, white: { value: new THREE.Vector2(WHITE / size, WHITE / size) }, ambient: { value: 0.14 }, saturation: { value: this.saturation } } })
     pass(resolve, a)
     const smoothM = raw(QUAD_VS, SMOOTH_FS, { uniforms: { tSrc: { value: null }, px: { value: px } } })
     for (let k = 0; k < 2; k++) {
@@ -599,7 +765,8 @@ function fibonacciSphere(n, seed) {
   return out
 }
 
-// Todas las mallas que tapan, en una sola geometría en coordenadas del mundo (solo posiciones)
+// Todas las mallas que tapan, en una sola geometría en coordenadas del mundo (posiciones, normales y
+// el color medio de su material, para el rebote)
 function mergeWorld(meshes) {
   let count = 0
   let icount = 0
@@ -608,6 +775,10 @@ function mergeWorld(meshes) {
     icount += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count
   }
   const pos = new Float32Array(count * 3)
+  const col = new Float32Array(count * 3)
+  const nor = new Float32Array(count * 3)
+  const nm = new THREE.Matrix3()
+  const albedo = new Map()
   const index = count > 65535 ? new Uint32Array(icount) : new Uint16Array(icount)
   const v = new THREE.Vector3()
   let base = 0
@@ -619,6 +790,35 @@ function mergeWorld(meshes) {
       v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld)
       pos[(base + i) * 3] = v.x; pos[(base + i) * 3 + 1] = v.y; pos[(base + i) * 3 + 2] = v.z
     }
+    const n = m.geometry.attributes.normal
+    if (n) {
+      nm.getNormalMatrix(m.matrixWorld)
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize()
+        nor[(base + i) * 3] = v.x; nor[(base + i) * 3 + 1] = v.y; nor[(base + i) * 3 + 2] = v.z
+      }
+    }
+    const mats = [].concat(m.material)
+    const groups = Array.isArray(m.material) && m.geometry.groups.length ? m.geometry.groups : null
+    const colorOf = (mat) => {
+      let c = albedo.get(mat)
+      if (!c) { c = albedoOf(mat); albedo.set(mat, c) }
+      return c
+    }
+    if (groups) {
+      // Varios materiales: cada grupo pinta sus vértices (por índice si lo hay)
+      const idx0 = m.geometry.index
+      for (const g of groups) {
+        const c = colorOf(mats[g.materialIndex])
+        for (let k = g.start; k < Math.min(g.start + g.count, idx0 ? idx0.count : p.count); k++) {
+          const vtx = base + (idx0 ? idx0.getX(k) : k)
+          col[vtx * 3] = c.r; col[vtx * 3 + 1] = c.g; col[vtx * 3 + 2] = c.b
+        }
+      }
+    } else {
+      const c = colorOf(mats[0])
+      for (let i = 0; i < p.count; i++) { col[(base + i) * 3] = c.r; col[(base + i) * 3 + 1] = c.g; col[(base + i) * 3 + 2] = c.b }
+    }
     const idx = m.geometry.index
     if (idx) for (let i = 0; i < idx.count; i++) index[ii++] = base + idx.getX(i)
     else for (let i = 0; i < p.count; i++) index[ii++] = base + i
@@ -626,6 +826,8 @@ function mergeWorld(meshes) {
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
   g.setIndex(new THREE.BufferAttribute(index, 1))
   return g
 }

@@ -7,7 +7,7 @@ import { SpineAtlas, buildBook, bookDims, sharedBookMaterials, drawCover } from 
 import { makeWindow, makePainting, makeLamp, makePlant, makeRug, makeSideTable, makeCurtain } from './decor.js'
 import { BUILT_IN, buildBuiltIn, buildLadder, libraryMaterials, disposeLibraryMaterials, shelfOrnaments, mergeByMaterial } from './library.js'
 import { LOFT, SHOWCASE, buildLoft, buildShowcase, buildLadderRail } from './zones.js'
-import { LightBaker } from './bake.js'
+import { LightBaker, albedoOf } from './bake.js'
 import { woodBox, meterUV, moulding, PROFILES, shadowTextures, shadowMaterial, shadowPlane } from './joinery.js'
 import woodNormalUrl from '../../assets/textures/real/wood-h-nor.webp'
 import { loadModel, heightOf, disposeModels } from './models.js'
@@ -289,6 +289,7 @@ export class Stage {
     wall.receiveShadow = true
     wall.userData.bake = 'shell' // recibe la oclusión, pero no tapa (es un plano analítico)
     wall.userData.bakeDensity = 0.5
+    this.wallMesh = wall
 
     // Suelo de madera barnizada: una capa de laca refleja la luz de la habitación
     const floorMat = new THREE.MeshPhysicalMaterial({ clearcoat: s.floor.clearcoat ?? 0.25, clearcoatRoughness: 0.4 })
@@ -311,6 +312,7 @@ export class Stage {
     floor.receiveShadow = true
     floor.userData.bake = 'shell'
     floor.userData.bakeDensity = 0.3
+    this.floorMesh = floor
 
     const baseMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(s.baseboard), roughness: 0.5 })
     const base = new THREE.Mesh(new THREE.BoxGeometry(wallW, 0.09, 0.016), baseMat)
@@ -404,7 +406,15 @@ export class Stage {
     try {
       tex = await this.baker.bake({
         receivers, occluders, bounds,
-        room: { floorY: 0, wallZ: 0, keyDir: new THREE.Vector3(sunSide * 0.6, 0.7, 1) },
+        room: {
+          floorY: 0, wallZ: 0, keyDir: new THREE.Vector3(sunSide * 0.6, 0.7, 1),
+          // Rebote de color: el suelo y la pared tiñen lo que tienen cerca (y la madera a ellos)
+          floorColor: albedoOf(this.floorMesh?.material), wallColor: albedoOf(this.wallMesh?.material),
+          bounce: this.style.bounce ?? 0.7, saturation: this.style.bleed ?? 1.25,
+          // El sol que cae en el suelo y en los muebles también rebota: cuánto más que la luz de la sala
+          sunDir: this.sun.position.clone().sub(this.sun.target.position).normalize(),
+          sunGain: this.sun.intensity / (Math.PI * (this.style.envIntensity ?? 0.45) * BAKED_ENV_BOOST),
+        },
       })
     } catch (error) {
       console.warn('No se pudo hornear la iluminación', error)
@@ -414,14 +424,18 @@ export class Stage {
     if (!tex || this.disposed) return
     const strength = this.style.bake ?? 1
     for (const mat of mats) {
-      const fresh = !mat.aoMap
+      const fresh = !mat.aoMap || mat.defines?.BAKED_RGB === undefined
+      mat.defines = { ...mat.defines, BAKED_RGB: '' }
       mat.aoMap = tex
       mat.aoMapIntensity = strength
       if (fresh) mat.needsUpdate = true
     }
     // Copias de materiales que aún apuntan al atlas anterior (ya liberado): al nuevo (sin uv1 lee el blanco)
     this.scene.traverse((o) => {
-      for (const m of [].concat(o.material || [])) if (m.aoMap?.userData.rt && m.aoMap !== tex) m.aoMap = tex
+      for (const m of [].concat(o.material || [])) {
+        if (m.aoMap?.userData.rt && m.aoMap !== tex) m.aoMap = tex
+        if (m.aoMap === tex && m.defines?.BAKED_RGB === undefined) { m.defines = { ...m.defines, BAKED_RGB: '' }; m.needsUpdate = true }
+      }
     })
     // Las sombras falsas (planos) ya no hacen falta: ahora la oclusión es la de verdad
     this.caseGroup.traverse((o) => { if (o.userData.decal) o.visible = false })
