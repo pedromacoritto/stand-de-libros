@@ -155,14 +155,14 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   --light-angle: 100deg;
 
   position: relative;
-  min-height: calc(100vh - 60px);
+  min-height: calc(var(--vh) - var(--topbar-h));
   display: grid;
   overflow: hidden;
   perspective: 1100px;
   perspective-origin: 50% 36%;
   background: #1a1612;
 }
-.room3d.full { min-height: 100vh; }
+.room3d.full { min-height: var(--vh); }
 .room3d.light-right { --shadow-x: -46px; --light-angle: 260deg; }
 
 .room3d[data-style="rustico"] { --wall-tex: url("../../assets/textures/real/brick.webp"); --wall-tex-size: 300px; --wall-blend: luminosity; }

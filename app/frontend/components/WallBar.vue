@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
 
 const props = defineProps({
@@ -32,6 +32,16 @@ function toggleDecor(value) {
 }
 
 const open = ref(false)
+// El menú se cierra con Esc o tocando fuera (antes solo con el botón)
+const root = ref(null)
+function closeOnOutside(e) { if (open.value && !root.value?.contains(e.target)) open.value = false }
+function closeOnEsc(e) {
+  if (e.key !== 'Escape' || !open.value || e.target.closest?.('[role=dialog]')) return
+  open.value = false
+  root.value?.querySelector('.menu-toggle')?.focus()
+}
+onMounted(() => { window.addEventListener('pointerdown', closeOnOutside, true); window.addEventListener('keydown', closeOnEsc) })
+onBeforeUnmount(() => { window.removeEventListener('pointerdown', closeOnOutside, true); window.removeEventListener('keydown', closeOnEsc) })
 const creating = ref(false)
 const newName = ref('')
 const name = ref(props.room.name)
@@ -73,7 +83,7 @@ function importGoodreads(event) {
 </script>
 
 <template>
-  <div class="wallbar">
+  <div ref="root" class="wallbar" :class="{ 'menu-open': open }">
     <nav class="tabs" aria-label="Tus paredes">
       <Link
         v-for="r in rooms" :key="r.id" :href="`/?room_id=${r.id}`" class="tab"
@@ -148,9 +158,10 @@ function importGoodreads(event) {
 </template>
 
 <style scoped>
+.wallbar.menu-open { z-index: 4; }
 .wallbar { position: absolute; top: 1rem; left: 1rem; z-index: 3; display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; max-width: calc(100% - 300px); }
 .tabs { display: flex; gap: .25rem; background: rgba(255,255,255,.85); padding: .3rem; border-radius: 999px; flex-wrap: wrap; }
-.tab { border: 0; background: transparent; padding: .35rem .8rem; border-radius: 999px; font-size: .85rem; text-decoration: none; cursor: pointer; color: inherit; }
+.tab { white-space: nowrap; border: 0; background: transparent; padding: .35rem .8rem; border-radius: 999px; font-size: .85rem; text-decoration: none; cursor: pointer; color: inherit; }
 .tab.active { background: var(--accent); color: #fff; }
 .tab.add { font-weight: 700; }
 .new { display: flex; gap: .25rem; }
@@ -173,6 +184,11 @@ function importGoodreads(event) {
 .seg button { flex: 1; border: 1px solid #d6d0c6; background: #fff; border-radius: 6px; padding: .35rem .3rem; cursor: pointer; font: inherit; font-size: .8rem; }
 .seg button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tab.locked { cursor: help; font-size: .75rem; }
+/* Móvil: las paredes en una fila que se desliza; los selectores de vista bajan una línea */
+@media (max-width: 700px) {
+  .wallbar { top: .75rem; left: .75rem; max-width: calc(100% - 1.5rem); flex-wrap: nowrap; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+}
 .level-hint { margin: 0 !important; }
 .check { display: flex !important; align-items: center; gap: .35rem !important; }
 .share-link { display: flex; gap: .4rem; margin-top: .4rem; }

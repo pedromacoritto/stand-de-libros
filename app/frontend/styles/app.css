@@ -1,6 +1,9 @@
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* Alto de la barra superior y de la pantalla visible (en el móvil, 100vh incluye la barra del navegador) */
+:root { --topbar-h: 56px; --vh: 100vh; }
+@supports (height: 100dvh) { :root { --vh: 100dvh; } }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: #1f1d1a;

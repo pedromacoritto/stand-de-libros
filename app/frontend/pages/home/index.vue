@@ -145,11 +145,7 @@ function move({ id, shelfId, position }) {
   margin: 0; padding: .4rem .8rem; border-radius: 6px; background: rgba(255,255,255,.85); font-size: .8rem;
 }
 .hint.subtle { background: rgba(255,255,255,.55); font-size: .8rem; }
-@media (max-width: 1000px) { .notice {
-  position: absolute; z-index: 3; bottom: 1rem; left: 50%; transform: translateX(-50%);
-  margin: 0; padding: .4rem .8rem; border-radius: 6px; background: rgba(255,255,255,.85); font-size: .8rem;
-}
-.hint.subtle { display: none; } }
+@media (max-width: 1000px) { .hint.subtle { display: none; } }
 .pickers { position: absolute; z-index: 3; top: 1rem; right: 1rem; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
 .version-picker {
   display: flex; padding: .25rem; border-radius: 999px; background: rgba(255,255,255,.88); font-size: .8rem;
@@ -163,5 +159,9 @@ function move({ id, shelfId, position }) {
 .style-picker select {
   border: 0; border-radius: 999px; padding: .35rem .7rem; font: inherit; cursor: pointer;
   background: var(--accent); color: #fff;
+}
+@media (max-width: 700px) {
+  .pickers { top: 3.5rem; right: .75rem; }
+  .hint { top: auto; bottom: 1rem; white-space: normal; width: max-content; max-width: calc(100% - 2rem); text-align: center; }
 }
 </style>

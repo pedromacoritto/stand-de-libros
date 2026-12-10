@@ -1,9 +1,10 @@
 <script setup>
 // Vista 3D (WebGL). Este componente y Three.js se cargan aparte, solo si el usuario elige la versión 3D.
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Stage } from './stage.js'
 import { webglAvailable } from './webgl.js'
 import PeekCard from '../peek/PeekCard.vue'
+import { bookLabel } from '../bookLabel.js'
 
 const props = defineProps({
   room: { type: Object, required: true }, // { bookcases: [{ shelves: [{ id, books }] }] }
@@ -16,6 +17,17 @@ const props = defineProps({
   fullHeight: { type: Boolean, default: false },
 })
 const emit = defineEmits(['select', 'move', 'add', 'unsupported'])
+
+// El lienzo WebGL no se puede recorrer con el teclado: esta lista (oculta hasta que recibe el foco)
+// deja abrir cualquier libro con Tab y Enter, y los lectores de pantalla la leen como índice.
+const shelfGroups = computed(() => {
+  const groups = []
+  props.room.bookcases.forEach((bc, i) => bc.shelves.forEach((shelf, j) => {
+    if (shelf.books.length) groups.push({ key: shelf.id, label: `${bc.tier ? 'Altillo' : 'Módulo'} ${i + 1}, balda ${j + 1}`, books: shelf.books })
+  }))
+  if (props.pile.books?.length) groups.push({ key: 'pila', label: 'Pila del suelo', books: props.pile.books })
+  return groups
+})
 
 const canvas = ref(null)
 const stage = shallowRef(null)
@@ -129,6 +141,16 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
       :title="effects ? 'Desactiva el desenfoque, el halo y las sombras de contacto si el equipo va lento' : 'Activa el desenfoque, el halo y las sombras de contacto'"
     >Efectos: {{ effects ? 'completos' : 'ligeros' }}<span v-if="autoOff"> (equipo lento)</span></button>
     <div v-if="loading" class="loading">Preparando la habitación en 3D…</div>
+    <nav v-if="shelfGroups.length" class="kb-books" aria-label="Libros de esta pared">
+      <section v-for="g in shelfGroups" :key="g.key" :aria-label="g.label">
+        <h3>{{ g.label }}</h3>
+        <ul>
+          <li v-for="b in g.books" :key="b.id">
+            <button type="button" :aria-current="b.id === selectedId || undefined" @click="emit('select', b)">{{ bookLabel(b) }}</button>
+          </li>
+        </ul>
+      </section>
+    </nav>
     <slot name="overlay" />
   </section>
 </template>
@@ -136,12 +158,12 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
 <style scoped>
 .room-webgl {
   position: relative;
-  height: calc(100vh - 60px);
+  height: calc(var(--vh) - var(--topbar-h));
   min-height: 520px;
   overflow: hidden;
   background: #1a1612;
 }
-.room-webgl.full { height: 100vh; }
+.room-webgl.full { height: var(--vh); }
 .gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .fx {
   position: absolute; right: 1rem; bottom: 1rem; z-index: 3;
@@ -175,4 +197,17 @@ watch(() => props.selectedId, (id) => stage.value?.setSelected(id))
   position: absolute; inset: 0; display: grid; place-items: center; z-index: 1;
   color: #e9e2d6; font-size: .95rem; background: #1a1612;
 }
+/* Índice de libros para teclado: fuera de la vista hasta que uno de sus botones tiene el foco */
+.kb-books {
+  position: absolute; z-index: 6; left: 1rem; bottom: 3.5rem; width: min(340px, calc(100% - 2rem)); max-height: 55%;
+  overflow-y: auto; padding: .6rem .8rem; border-radius: 10px; background: rgba(255,255,255,.96);
+  box-shadow: 0 8px 30px rgba(0,0,0,.25); font-size: .85rem;
+  clip-path: inset(50%); pointer-events: none;
+}
+.kb-books:focus-within { clip-path: none; pointer-events: auto; }
+.kb-books h3 { margin: .4rem 0 .2rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: #6b665e; }
+.kb-books ul { list-style: none; margin: 0; padding: 0; }
+.kb-books button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: .3rem .4rem; border-radius: 6px; font: inherit; cursor: pointer; }
+.kb-books button:focus-visible { outline: 2px solid #2f6f6a; }
+.kb-books button[aria-current] { background: #e3f1ea; }
 </style>
